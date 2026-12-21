@@ -1,17 +1,27 @@
 # RPF9 Explorer
 
-A read-only Windows desktop browser for GTA VI RPF9 archives. It opens the local
-files in place and keeps previews in memory. It does not launch a game, change
-archives or extract game assets to disk.
+Browse GTA VI RPF9 archives on Windows, rotate 3D models and open their linked
+textures without launching the game or extracting files to disk.
+
+**[Download the portable EXE for Windows x64](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.1.0/RPF9-Explorer-v0.1.0-win-x64.exe)** · 67.1 MiB · [v0.1.0 release notes](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.1.0)
+
+The EXE includes the name dictionary and its index. You only need the EXE
+and a compatible GTA VI installation. The 3D preview requires OpenGL 3.3.
+
+![RPF9 Explorer showing the Picador 3D model and its linked textures inside a nested vehicle archive](docs/screenshots/model-preview.png)
+
+## Roadmap
+
+**RPF9 archive editing** is planned for a future release. Version 0.1.0 opens
+archives in read-only mode and keeps previews in memory.
 
 ## Open files
 
-Run **RPF9 Explorer.exe** on Windows x64. The one-file build includes Python,
-Qt, NumPy and the reader. It unpacks its runtime into a temporary directory
-at startup. A graphics driver supporting OpenGL 3.3 is required for 3D.
+Run `RPF9-Explorer-v0.1.0-win-x64.exe` directly. It unpacks its runtime into a
+temporary directory at startup. No Python or Blender installation is required.
 
 * Choose **Open game folder** (Ctrl+Shift+O) and select the directory containing
-  the original game_*_master.exe and the RPF files. The reader opens the game
+  the original `game_*_master.exe` and the RPF files. The reader opens the game
   executable as data. File layouts are build-specific.
 * Choose **Open RPF file** (Ctrl+O) to browse one archive. If it is outside
   the installation, open the matching game folder first or select it when
@@ -23,8 +33,8 @@ at startup. A graphics driver supporting OpenGL 3.3 is required for 3D.
   Alt+Up or the path bar to navigate. Click a column heading to sort. Ctrl+F
   filters names and hexadecimal identifiers within the current folder and its
   virtual subfolders. Open a nested archive to search its contents.
-* With the local vocabulary, try **levels.rpf**, filter for **vehicles_cars_pickup**,
-  double-click the matching archive and filter for **picador_hi.zft**.
+* To find the model shown above, open `levels.rpf`, filter for `vehicles_cars_pickup`,
+  double-click the matching archive and filter for `picador_hi.zft`.
   Unresolved names are shown as hexadecimal identifiers.
 
 ## Inspect assets
@@ -34,6 +44,8 @@ orbit, right-drag to pan, scroll to zoom, double-click to reset. **Textures**
 switches colour maps on and off. Click a thumbnail to view a referenced texture
 and **Model** to return to the same camera. The gallery filters on texture names,
 material roles and source IDs. Hover for full identifiers and lookup errors.
+
+![A linked texture showing the Picador dashboard gauges and indicator lights, with the Model button for returning to the 3D view](docs/screenshots/linked-texture.png)
 
 Select a ZTD for embedded images. **Texture stores** in the sidebar opens the
 installation's TTPF collections. Click a thumbnail, drag to pan, scroll to zoom,
