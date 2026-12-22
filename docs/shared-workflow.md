@@ -19,8 +19,8 @@ The rest of this document describes the intended workflow. Each repository's REA
 Work proceeds in this order across both repositories.
 
 1. **Rewrite RPF9 Explorer in Rust.** Reproduce the current Python application's archive browsing, search, model previews and texture inspection. Use the existing viewer as the reference and verify that the Rust build runs independently of Blender Tools VI.
-2. **Finish Blender Tools VI.** Complete and validate native import and export in the Python extension. Start with vehicles, then cover the other categories in the [asset roadmap](#asset-roadmap). Include the [vehicle skeleton audit](#vehicle-skeleton-audit) and use its findings to decide which rig presets to build.
-3. **Finish RPF9 archive editing and Explorer.** Support manual drag and drop, adding and replacing entries, previewing pending changes, saving and reopening archives. Complete the [Explorer modules](#explorer-modules) and verify the end-to-end workflow with exported files. Basic archive editing must work on its own.
+2. **Finish Blender Tools VI.** Complete and validate native import and export in the Python extension. Add the [Model Validator](#model-validator). Start with vehicles, then cover the other categories in the [asset roadmap](#asset-roadmap). Include the [vehicle skeleton audit](#vehicle-skeleton-audit) and use its findings to decide which rig presets to build.
+3. **Finish RPF9 archive editing and Explorer.** Support manual drag and drop, adding and replacing entries, previewing pending changes, saving and reopening archives. Add the [Asset Validator](#asset-validator) with [checks by model type](#checks-by-model-type). Complete the [Explorer modules](#explorer-modules) and verify the end-to-end workflow with exported files. Basic archive editing must work on its own.
 4. **Add the [Import Wizard](#import-wizard) to Explorer.** This is a later feature, planned only after the first three phases. It will guide users through asset configuration and registration when needed.
 
 ### Vehicle skeleton audit
@@ -32,6 +32,48 @@ Work proceeds in this order across both repositories.
 3. **Test the findings.** For representative vehicles and exceptions, compare Blender poses and exported ZFT readback with the original data. Check wheel centres, steering and panel hinges. Record in-game results separately. Matching names alone cannot confirm correct movement.
 
 **Conditional follow-up — configurable rig generator.** Extend **New Vehicle Rig** only for vehicle types whose naming, hierarchy and joint behaviour the audit confirms. Let authors select a verified vehicle type and supported options such as axles, doors, seats, steering side, bonnet and boot. Generate an editable armature with the verified names and parents, then let authors align pivots to their mesh. For layouts with conflicting or incomplete evidence, keep manual rigging available and document the differences before adding a preset.
+
+## Model Validator
+
+**Phase 2 · Planned for Blender Tools VI.** Bring the existing vehicle **Check Inputs** checks into one validator that chooses additional checks by model type. Run it on the Blender scene before export and read back the exported files afterwards.
+
+- **Geometry and transforms.** Find invalid vertices, degenerate triangles, inconsistent normals, unexpected scale and unapplied transforms. Flag unusually high triangle counts for review against the intended LOD.
+- **Materials and textures.** Check UV sets, empty material slots, missing images, shader compatibility, texture dimensions, formats, colour spaces and channel assignments.
+- **Structure.** Check object names, required LODs, bounds and collision shapes for the selected type. Identify the affected object and level when a part is missing or bound differently.
+- **Export readback.** Reopen the output and compare the expected files, geometry, material bindings, embedded textures and rig assignments with the validated scene.
+
+## Asset Validator
+
+**Phase 3 · Planned for RPF9 Explorer.** Validate native files from any authoring tool on manual drop and again before saving pending archive changes. Run independently of Blender and the Import Wizard. In phase 4 the wizard will reuse these checks.
+
+- **Files and dependencies.** Check the resource header, format and version, internal structure, companion files and embedded or external references. Resolve references against both the pending changes and the target installation.
+- **Identity and configuration.** Compare destination paths, names, IDs and hashes with existing and pending entries. Distinguish an intentional replacement from an accidental conflict. Show which other assets use a shared record.
+- **Registration.** Where required, check configuration records and links to the correct asset or parent. Report file validity and registration separately so an **Import Only** operation can leave a valid file unregistered.
+- **Archive readback.** Reopen the saved archive and verify that the changed entries and their references match the reviewed version.
+
+## Checks by model type
+
+Apply each check only where relevant to the selected type, subtype and game build. Base mandatory rules on verified stock files. Document exceptions and flag uncertain cases for review.
+
+| Model type | Model Validator · Blender Tools VI | Asset Validator · RPF9 Explorer |
+| --- | --- | --- |
+| Vehicle | Check the skeleton against the [vehicle skeleton audit](#vehicle-skeleton-audit), wheel centres and axles, door and panel hinges, seats, rigid bone assignments and collision bindings across LODs. | Check the ZFT set, consistent skeleton and model IDs, vehicle registration, handling references, lights and wheel configurations. |
+| Building / interior | Check dimensions, bounds, collisions, LOD alignment and room or portal geometry where present. | Resolve archetypes, placement records, distant LODs, collision resources and interior links. |
+| Prop | Check origin, pivot, scale, collision and physics settings for static or dynamic use. | Check the object definition, static or dynamic flags and referenced collision and physics data. |
+| Character | Check bone hierarchy, bind pose, unweighted vertices, weight sums and deformation in test poses. | Match the character definition to the skeleton, meshes and referenced animation tracks. |
+| Clothing | Check the target skeleton, skin weights and clipping against the chosen body in test poses. | Resolve the outfit or kit, clothing slot, compatible character rig and texture variants. |
+| Weapon | Check bones, attachment points, moving parts and their pivots. | Match the weapon definition to its model, components and attachment references. |
+| Vegetation | Check alpha masks, cutout shaders, LOD transitions and any required vegetation attributes. | Check vegetation settings, material and texture references and LOD resources. |
+| Vehicle component | Check fit against the parent vehicle, attachment bone, pivot and LOD alignment. | Verify the parent ID, part slot, target bone and mod kit or preset references. |
+
+## Validation results and fixes
+
+Both tools should offer **Validate All** and **Validate Selected**. Each result should identify the object or archive entry, explain the finding and suggest an action.
+
+- **Error** marks a confirmed failure. **Warning** calls for inspection. **Info** describes what was found. **Passed** means the check ran successfully. Mark checks that lack required data as **Not checked**.
+- Let users select the affected object, locate a missing image or open the referenced record. **Fix Selected** should preview only supported corrections, apply them on confirmation and rerun the affected checks.
+
+For example, Blender should flag a movable front door bound to the body and let the user select its mesh. Explorer should identify a missing handling record even if the vehicle renders correctly. Neither result proves how the vehicle behaves in game.
 
 ## First shared workflow — a vehicle
 
