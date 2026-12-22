@@ -3,24 +3,25 @@
 Browse GTA VI RPF9 archives on Windows, rotate 3D models and open their linked
 textures without launching the game or extracting files to disk.
 
-**[Download the portable EXE for Windows x64](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.1.0/RPF9-Explorer-v0.1.0-win-x64.exe)** · 67.1 MiB · [v0.1.0 release notes](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.1.0)
+**[Download the portable Rust EXE for Windows x64](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.0/RPF9-Explorer-v0.2.0-win-x64.exe)** · [v0.2.0 release notes](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.2.0)
 
-The EXE includes the name dictionary and its index. You only need the EXE
-and a compatible GTA VI installation. The 3D preview requires OpenGL 3.3.
+The EXE includes a dictionary of 1,008,789 name candidates. It builds the
+lookup index in memory. All you need is the EXE and a compatible GTA VI
+installation. The 3D preview requires OpenGL 3.3.
 
 ![RPF9 Explorer showing the Picador 3D model and its linked textures inside a nested vehicle archive](docs/screenshots/model-preview.png)
 
 ## Roadmap
 
-**RPF9 archive editing** is planned for a future release. Version 0.1.0 opens
+**RPF9 archive editing** is planned for a future release. Version 0.2.0 opens
 archives in read-only mode and keeps previews in memory.
 
 [How RPF9 Explorer and Blender Tools VI work together](docs/shared-workflow.md) covers the planned drag-and-drop workflow, World Editor and Animation Editor.
 
 ## Open files
 
-Run `RPF9-Explorer-v0.1.0-win-x64.exe` directly. It unpacks its runtime into a
-temporary directory at startup. No Python or Blender installation is required.
+Run `RPF9-Explorer-v0.2.0-win-x64.exe` directly. The Rust viewer runs without
+Python, Blender or a separate Blender Tools VI checkout.
 
 * Choose **Open game folder** (Ctrl+Shift+O) and select the directory containing
   the original `game_*_master.exe` and the RPF files. The reader opens the game
@@ -67,6 +68,12 @@ browsable. Resource reads are limited to 512 MiB and large meshes have
 additional geometry limits.
 
 ## Source and build
+
+For v0.2.0, follow the [Rust build and test guide](native/README.md).
+
+### Python reference application
+
+The following instructions apply to the [earlier Python viewer](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.1.0).
 
 Use Python 3.12 x64 on Windows. Set BLENDER_TOOLS_VI to the checkout of
 Blender Tools VI with its 0.11.0 Python modules, or keep it in the sibling

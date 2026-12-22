@@ -1,0 +1,28 @@
+[package]
+name = "rpf9-explorer"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+bcpack = { package = "bcpack-rs", git = "https://github.com/Ahmet-Dedeler/bcpack-rs", rev = "95da8ca0e27cba836b1d87df919f654d7476692a", default-features = false, features = ["ttpf"] }
+bytemuck = { version = "1", features = ["derive"] }
+eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow", "x11"] }
+egui_glow = "=0.31.1"
+flate2 = "1"
+glam = "0.30"
+half = "2"
+png = "0.18"
+rfd = "0.15"
+vicerpf-core = "=0.9.8"
+walkdir = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = {version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_OpenGL", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"]}
+
+[build-dependencies]
+flate2 = "1"
+
+[profile.release]
+strip = "debuginfo"
