@@ -1,7 +1,7 @@
-# RPF9 Explorer for Windows · Rust v0.2.0
+# RPF9 Explorer for Windows · Rust v0.2.1
 
 This directory contains the Rust source for the [read-only viewer](../README.md).
-The [portable Windows x64 EXE](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.0/RPF9-Explorer-v0.2.0-win-x64.exe)
+The [portable Windows x64 EXE](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.1/RPF9-Explorer-v0.2.1-win-x64.exe)
 includes the name dictionary. Python, Blender and the Blender Tools VI
 checkout are unnecessary for this build.
 
@@ -16,7 +16,7 @@ and a Windows SDK. The [toolchain file](rust-toolchain.toml) selects Rust
 1.98.1. Use a graphics driver with desktop OpenGL 3.3 support.
 
 For the same name coverage as the portable release, download
-[`vocabulary.txt` from v0.2.0](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.0/vocabulary.txt)
+[`vocabulary.txt` from v0.2.1](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.1/vocabulary.txt)
 to a folder outside the repository. Set the path **before building**. This
 example assumes the file is in Downloads.
 
@@ -82,7 +82,7 @@ cargo build --release --locked
 ```
 
 Verify that the EXE contains no local paths and run the standalone check above
-with the exact executable to upload. For the v0.2.0 dictionary, the report
+with the exact executable to upload. For the v0.2.1 dictionary, the report
 should show `names=1008789` with the EXE alone in its folder.
 
 See the [acceptance checks](SPEC.md) and [component notices](NOTICES.md).

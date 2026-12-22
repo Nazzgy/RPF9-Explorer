@@ -3,7 +3,7 @@
 Browse GTA VI RPF9 archives on Windows, rotate 3D models and open their linked
 textures without launching the game or extracting files to disk.
 
-**[Download the portable Rust EXE for Windows x64](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.0/RPF9-Explorer-v0.2.0-win-x64.exe)** · [v0.2.0 release notes](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.2.0)
+**[Download the portable Rust EXE for Windows x64](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.1/RPF9-Explorer-v0.2.1-win-x64.exe)** · [v0.2.1 release notes](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.2.1)
 
 **Download only the EXE to run the viewer.** It contains the full
 `vocabulary.txt` dictionary with 1,008,789 name candidates. The separate
@@ -13,16 +13,33 @@ You need a compatible GTA VI installation and OpenGL 3.3 for 3D previews.
 
 ![RPF9 Explorer showing the Picador 3D model and its linked textures inside a nested vehicle archive](docs/screenshots/model-preview.png)
 
+## What changed in 0.2.1
+
+Vehicle previews now recognise numbered middle axles, inner wheels on dual-tyre
+assemblies and narrow bicycle tyres. See the [changelog](CHANGELOG.md).
+
+## Known limitations
+
+- **Read-only archives.** You can browse and preview files. Creating archives,
+  adding, replacing or deleting entries, saving changes and reopening edited
+  archives remain planned.
+- **Vehicle previews.** Wheel placement uses available metadata for the first
+  configuration. Missing external rims, tyres or texture references can leave a
+  preview incomplete. The viewer does not simulate suspension, collisions or damage.
+- **Rendering.** Native paint, decals, glass and lighting can look different in game.
+  Some meshes and texture layouts are unsupported. A successful preview does not
+  guarantee a working in-game vehicle.
+
 ## Roadmap
 
-**RPF9 archive editing** is planned for a future release. Version 0.2.0 opens
-archives in read-only mode and keeps previews in memory.
+The Asset Validator, manual import of loose assets and the optional Import Wizard
+remain planned. Dropping an archive or folder into the current viewer opens it for browsing.
 
 [How RPF9 Explorer and Blender Tools VI work together](docs/shared-workflow.md) covers the planned drag-and-drop workflow, World Editor and Animation Editor.
 
 ## Open files
 
-Run `RPF9-Explorer-v0.2.0-win-x64.exe` directly. The Rust viewer runs without
+Run `RPF9-Explorer-v0.2.1-win-x64.exe` directly. The Rust viewer runs without
 Python, Blender or a separate Blender Tools VI checkout.
 
 * Choose **Open game folder** (Ctrl+Shift+O) and select the directory containing
