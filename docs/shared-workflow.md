@@ -14,6 +14,15 @@
 
 The rest of this document describes the intended workflow. Each repository's README lists its current release capabilities.
 
+## Shared roadmap
+
+Work proceeds in this order across both repositories.
+
+1. **Rewrite RPF9 Explorer in Rust.** Reproduce the current Python application's archive browsing, search, model previews and texture inspection. Use the existing viewer as the reference and verify that the Rust build runs independently of Blender Tools VI.
+2. **Finish Blender Tools VI.** Complete and validate native import and export in the Python extension. Start with vehicles, then cover the other categories in the [asset roadmap](#asset-roadmap).
+3. **Finish RPF9 archive editing and Explorer.** Support manual drag and drop, adding and replacing entries, previewing pending changes, saving and reopening archives. Complete the [Explorer modules](#explorer-modules) and verify the end-to-end workflow with exported files. Basic archive editing must work on its own.
+4. **Add the [Import Wizard](#import-wizard) to Explorer.** This is a later feature, planned only after the first three phases. It will guide users through asset configuration and registration when needed.
+
 ## First shared workflow — a vehicle
 
 1. **Export in Blender.** With a compatible vehicle template and a prepared scene, choose a new output folder and run **Export Vehicle**. For the Raptor sample, the four levels of detail (LODs) produce these three files.
@@ -58,6 +67,29 @@ Vehicles are the first case because they exercise geometry, materials, multiple 
 - **World Editor** streams the world around the camera. Select a building to see its transform, source archive, model and other instances. **Show in Explorer** opens the corresponding resource. Replacing one instance changes only that placement. Replacing a shared model can affect every use, so show the affected instances first. Check distant LODs, collision and interior links separately.
 - **Animation Editor** lets the user choose a game character or skeleton, search game clips and preview an imported clip. Check bone compatibility and report unmatched tracks. Include timeline scrubbing, speed, looping, a skeleton overlay and an in-place or root-motion view.
 - **Model and texture viewers** provide the same inspection tools for original files and pending replacements. Preserve the selection and camera when switching between a model and its textures.
+
+## Import Wizard
+
+**Planned for phase 4.** After a manual drop, Explorer will show a preview and ask how the asset will be used. Group related files such as the three Raptor ZFTs into one import. A file extension alone may leave several valid choices.
+
+1. **Confirm the asset type.** Suggest a type from the file contents and let the user override it. Offer vehicles, vehicle components, characters, clothing, buildings, world objects, vegetation, weapons, animations and textures. Ask for a subtype when it affects the configuration.
+2. **Choose the operation.** Offer only the modes that apply to the selected type.
+
+   | Mode | Intended result |
+   | --- | --- |
+   | Create New | Prepare a new asset with its own identity and any required registration records. Preserve the original template asset. |
+   | Replace Existing | Select the existing asset to update and show which references may be affected. |
+   | Add to Existing | Attach a component to a selected parent, such as a bumper to a vehicle. |
+   | Import Only | Add the files to the archive without generating configuration or registration records. |
+
+3. **Configure the asset.** In **Basic** mode, ask for a name, a compatible game template or parent, and any missing choices. In **Advanced** mode, expose the destination, identifiers, references and editable configuration values. Generate only the files or shared table entries required by the selected type and supported game build. Some assets need only a reference from their parent.
+4. **Validate and review.** Check for conflicting IDs, missing files, incompatible rigs and unresolved references. For each issue, link to the affected item and explain what the user must supply. Offer automatic fixes only where the result can be verified. Show all planned additions and replacements before applying them. Cancelling leaves the archive unchanged.
+
+### Example — register a vehicle or add a part
+
+For a new `fordraptor`, select **Vehicle → Create New** and choose a compatible stock pickup. Preview the proposed model ID, handling, seats, wheels, lights and sound references. If the user changes handling, prepare a separate record so the original pickup keeps its settings. Flag any registration step that still needs manual work or in-game verification.
+
+For a new bumper, select **Vehicle Component → Add to Existing**, choose the parent vehicle and check the attachment bone and mod kit. The wizard should show exactly which part entry and parent references will change.
 
 ## How to verify compatibility
 
