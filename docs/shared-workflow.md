@@ -19,9 +19,19 @@ The rest of this document describes the intended workflow. Each repository's REA
 Work proceeds in this order across both repositories.
 
 1. **Rewrite RPF9 Explorer in Rust.** Reproduce the current Python application's archive browsing, search, model previews and texture inspection. Use the existing viewer as the reference and verify that the Rust build runs independently of Blender Tools VI.
-2. **Finish Blender Tools VI.** Complete and validate native import and export in the Python extension. Start with vehicles, then cover the other categories in the [asset roadmap](#asset-roadmap).
+2. **Finish Blender Tools VI.** Complete and validate native import and export in the Python extension. Start with vehicles, then cover the other categories in the [asset roadmap](#asset-roadmap). Include the [vehicle skeleton audit](#vehicle-skeleton-audit) and use its findings to decide which rig presets to build.
 3. **Finish RPF9 archive editing and Explorer.** Support manual drag and drop, adding and replacing entries, previewing pending changes, saving and reopening archives. Complete the [Explorer modules](#explorer-modules) and verify the end-to-end workflow with exported files. Basic archive editing must work on its own.
 4. **Add the [Import Wizard](#import-wizard) to Explorer.** This is a later feature, planned only after the first three phases. It will guide users through asset configuration and registration when needed.
+
+### Vehicle skeleton audit
+
+**Phase 2 · Planned for Blender Tools VI.** Audit all stock vehicle skeletons in the selected GTA VI build before expanding **New Vehicle Rig**. The existing basic rig and the Raptor sample are starting points. Check their assumptions against the game files.
+
+1. **Inventory every vehicle.** Record the build, vehicle type, model, source archive and available ZFTs. Compare the skeleton and part bindings across all available LODs. List missing or unreadable files separately so gaps in coverage stay visible.
+2. **Compare rigs by vehicle type.** Record exact bone names and IDs, parent relationships, rest positions, local axes, pivots, joint limits and mesh and collision assignments. Check variations such as axle count, door and seat layout, steering side, bonnet and tailgate. Document recurring patterns, optional bones and exceptions with example models.
+3. **Test the findings.** For representative vehicles and exceptions, compare Blender poses and exported ZFT readback with the original data. Check wheel centres, steering and panel hinges. Record in-game results separately. Matching names alone cannot confirm correct movement.
+
+**Conditional follow-up — configurable rig generator.** Extend **New Vehicle Rig** only for vehicle types whose naming, hierarchy and joint behaviour the audit confirms. Let authors select a verified vehicle type and supported options such as axles, doors, seats, steering side, bonnet and boot. Generate an editable armature with the verified names and parents, then let authors align pivots to their mesh. For layouts with conflicting or incomplete evidence, keep manual rigging available and document the differences before adding a preset.
 
 ## First shared workflow — a vehicle
 
