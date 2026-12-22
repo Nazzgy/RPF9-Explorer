@@ -6,9 +6,23 @@ use vicerpf_core::hash::{joaat, name64};
 const DATABASE: &str = "packs/base/data/vehicles/vehicle_metadata";
 const WHEELS: &str = "levels/americas/vehicles/vehicles_wheels";
 const PAINT: u32 = 0x26400a11;
-const MOUNTS: [&str; 6] = [
-    "wheel_lf", "wheel_rf", "wheel_lr", "wheel_rr", "wheel_lm", "wheel_rm",
-];
+fn is_mount(name: &[u8]) -> bool {
+    matches!(
+        name.strip_suffix(b"_inr").unwrap_or(name),
+        b"wheel_lf"
+            | b"wheel_rf"
+            | b"wheel_lr"
+            | b"wheel_rr"
+            | b"wheel_lm"
+            | b"wheel_rm"
+            | b"wheel_lm1"
+            | b"wheel_rm1"
+            | b"wheel_lm2"
+            | b"wheel_rm2"
+            | b"wheel_lm3"
+            | b"wheel_rm3"
+    )
+}
 
 pub(super) struct Recipe {
     pub paint: Option<Vec<[f32; 3]>>,
@@ -340,8 +354,11 @@ fn mounts(r: Reader<'_>, off: usize) -> Result<Vec<Mount>> {
         let label = r.ptr(p + 48)?;
         let bytes = &r.data[label..(label + 120).min(r.end)];
         let name = bytes.split(|&v| v == 0).next().unwrap_or_default();
-        if let Some(mount) = MOUNTS.iter().find(|m| m.as_bytes() == name) {
-            points.insert(joaat(mount), transform.w_axis.truncate());
+        if is_mount(name) {
+            points.insert(
+                joaat(std::str::from_utf8(name)?),
+                transform.w_axis.truncate(),
+            );
         }
     }
     let groups = r.ptr(32)?;
@@ -356,7 +373,13 @@ fn mounts(r: Reader<'_>, off: usize) -> Result<Vec<Mount>> {
             let b = r.ptr(bounds + 8 * r.short(child + 74)?)?;
             let width = r.float(b + 32)?;
             let radius = r.float(b + 40)?;
-            if width > 0.02 && width < 1. && radius > 0.05 && radius < 3. {
+            // A stock BMX tyre has a half-width of 0.02 m.
+            if r.data.get(b + 16) == Some(&8)
+                && width > 0.001
+                && width < 1.
+                && radius > 0.05
+                && radius < 3.
+            {
                 result.insert(
                     key,
                     Mount {
@@ -479,6 +502,52 @@ impl Recipe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbered_axles_and_twins_exclude_helpers() {
+        for key in [
+            "wheel_lf",
+            "wheel_lm1",
+            "wheel_rm2",
+            "wheel_lm3",
+            "wheel_lr_inr",
+            "wheel_rm1_inr",
+        ] {
+            assert!(is_mount(key.as_bytes()), "{key}");
+        }
+        for key in [
+            "wheel_turn_lf",
+            "wheel_lm1_drive",
+            "wheel_lm1_inr_drive",
+            "wheel_lm4",
+        ] {
+            assert!(!is_mount(key.as_bytes()), "{key}");
+        }
+    }
+
+    #[test]
+    #[ignore = "Set RPF9_BIFF_VIRTUAL to a decoded Biff ZFT virtual block"]
+    fn tandem_export_mounts() -> Result<()> {
+        let bytes =
+            std::fs::read(std::env::var_os("RPF9_BIFF_VIRTUAL").context("Missing fixture")?)?;
+        let resource = Resource {
+            virtual_size: bytes.len(),
+            bytes,
+        };
+        let r = Reader::new(&resource)?;
+        let points = mounts(r, r.ptr(24)?)?;
+        assert_eq!(points.len(), 10);
+        for y in [3.10, -2.42, -3.71] {
+            let axle: Vec<_> = points
+                .iter()
+                .filter(|m| (m.point.y - y).abs() < 0.02)
+                .collect();
+            assert_eq!(axle.len(), if y > 0. { 2 } else { 4 });
+            assert!(axle.iter().any(|m| m.point.x > 1.2));
+            assert!(axle.iter().any(|m| m.point.x < -1.2));
+        }
+        Ok(())
+    }
 
     #[test]
     fn match_resource_name_only_when_hash_agrees() {
