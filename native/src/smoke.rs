@@ -1,4 +1,4 @@
-//! Optional local read-only verification of the released Python viewer's workflow.
+//! Optional local read-only verification of the standalone viewer's workflow.
 use crate::app::App;
 use anyhow::{Context, Result, bail, ensure};
 use eframe::egui;

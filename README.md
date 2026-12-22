@@ -5,9 +5,11 @@ textures without launching the game or extracting files to disk.
 
 **[Download the portable Rust EXE for Windows x64](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.0/RPF9-Explorer-v0.2.0-win-x64.exe)** · [v0.2.0 release notes](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.2.0)
 
-The EXE includes a dictionary of 1,008,789 name candidates. It builds the
-lookup index in memory. All you need is the EXE and a compatible GTA VI
-installation. The 3D preview requires OpenGL 3.3.
+**Download only the EXE to run the viewer.** It contains the full
+`vocabulary.txt` dictionary with 1,008,789 name candidates. The separate
+dictionary download is optional for building from source.
+
+You need a compatible GTA VI installation and OpenGL 3.3 for 3D previews.
 
 ![RPF9 Explorer showing the Picador 3D model and its linked textures inside a nested vehicle archive](docs/screenshots/model-preview.png)
 
@@ -69,59 +71,20 @@ additional geometry limits.
 
 ## Source and build
 
-For v0.2.0, follow the [Rust build and test guide](native/README.md).
+The [Rust project](native/) contains the viewer and its tests. From the
+repository root, use PowerShell on Windows x64 with rustup and the Visual
+Studio C++ build tools installed.
 
-### Python reference application
+```powershell
+Set-Location native
+cargo test --release --locked
+cargo build --release --locked
+```
 
-The following instructions apply to the [earlier Python viewer](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.1.0).
+The executable is `native/target/release/rpf9-explorer.exe`. To include the
+same dictionary as the portable release, follow the [build guide](native/README.md)
+before running Cargo. Without the dictionary, the viewer uses built-in names
+and vehicle metadata.
 
-Use Python 3.12 x64 on Windows. Set BLENDER_TOOLS_VI to the checkout of
-Blender Tools VI with its 0.11.0 Python modules, or keep it in the sibling
-directory named **Blender Tools VI**. The build uses the current reader sources.
-Blender is not needed. Keep NumPy at 1.26.4 because the reader uses integer
-masking on narrow vertex channels.
-
-~~~powershell
-py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe -B launch.py
-.venv\Scripts\python.exe -B build.py
-~~~
-
-The build runs the offline tests before packaging. Use an unused output folder
-with **--out** for another build. Supply **--vocabulary PATH** to include a
-local vocabulary.txt and its precomputed lookup index in a private executable.
-For source runs set RPF9_VOCABULARY to the path to the text file. Without a
-dictionary the reader uses its built-in names and vehicle metadata only.
-
-If Windows temporarily denies access during the manifest update, wait for the
-file lock to clear and run the build again. Intermediate executables in the
-build directory can be incomplete. Only use the published file in the output
-directory after a successful build.
-
-~~~powershell
-$env:PYTHONPATH = (Resolve-Path '..\Blender Tools VI').Path
-.venv\Scripts\python.exe -B -m unittest discover -s tests -v
-~~~
-
-An optional hidden integration check targets a compatible installation with
-Picador, the graphics store, vehicle_common.ztd and a matching vocabulary.
-Pass **--smoke GAME_ROOT NEW_OUTPUT_FOLDER** to launch.py or the executable.
-The output must be a new directory outside the game. It contains a JSON report
-and private screenshots from the actual application.
-
-The BCPack decoder from Blender Tools VI adapts
-[bcpack-rs by Ahmet Dedeler](https://github.com/Ahmet-Dedeler/bcpack-rs).
-See [component notices](NOTICES.md) and [scope](SPEC.md).
-
-### Reader compatibility
-
-The [Blender Tools VI checkout at 73fc794](https://github.com/Nazzgy/Blender-Tools-VI/tree/73fc794b56970dbaaa6a14ea990542d170007684)
-lacks `blender_tools_vi/vocabulary.py`. The module is required even if you
-skip the optional vocabulary text file. Check for it before starting the app.
-
-All 28 offline tests passed with the Python modules from the 0.11.0 extension
-ZIP. If you have this package, unpack its contents into a directory named
-`blender_tools_vi` and set `BLENDER_TOOLS_VI` and `PYTHONPATH` to its parent.
-The build script also expects the Blender Tools VI `LICENSE` in that parent
-directory. The portable executable already includes the reader.
+See the [acceptance checks](native/SPEC.md) and [component notices](native/NOTICES.md).
+Texture decoding uses [bcpack-rs by Ahmet Dedeler](https://github.com/Ahmet-Dedeler/bcpack-rs).

@@ -6,7 +6,7 @@ The [manifest](Cargo.toml) lists the selected features and the
 
 ## Reader and rendering
 
-- The [Python viewer](../explorer) is the reference for the user interface,
+- The [v0.1.0 viewer](https://github.com/Nazzgy/RPF9-Explorer/tree/v0.1.0/explorer) is the historical reference for the user interface,
   camera, shaders, browsing and preview behaviour.
 - The Rust resource, geometry, vehicle, texture and name readers adapt logic
   from [Blender Tools VI 0.12.3](https://github.com/Nazzgy/Blender-Tools-VI/tree/a5005068e1999f696f336c60f89865cf87609208/blender_tools_vi)

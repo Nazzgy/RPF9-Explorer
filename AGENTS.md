@@ -1,6 +1,6 @@
 # RPF9 Explorer contributor instructions
 
-Explorer owns archive browsing, asset inspection and the planned archive editing and registration tools. Use the current Python application as the reference for the Rust rewrite. The current source build imports Blender Tools VI reader modules. Keep the Rust build independent of Blender and the Blender Tools VI checkout.
+Explorer owns archive browsing, asset inspection and the planned archive editing and registration tools. Work in the [Rust application](native/README.md). Keep it independent of Blender and the Blender Tools VI checkout. For historical behaviour comparisons, consult the [v0.1.0 reference](https://github.com/Nazzgy/RPF9-Explorer/tree/v0.1.0/explorer).
 
 ## Work across both repositories
 
@@ -15,7 +15,7 @@ Treat [Blender Tools VI](https://github.com/Nazzgy/Blender-Tools-VI) and [RPF9 E
 
 Follow the roadmap order unless the user changes priorities.
 
-1. Rewrite RPF9 Explorer in Rust, preserving the existing read-only features.
+1. Preserve the read-only features of the Rust viewer and verify them with the native tests.
 2. Finish Blender Tools VI in Python.
 3. Complete RPF9 archive editing and Explorer, including manual drag and drop, preview, save and reopen.
 4. Implement the optional Import Wizard for type selection, configuration and registration. Keep basic file import available independently.

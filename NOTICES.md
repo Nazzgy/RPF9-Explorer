@@ -1,15 +1,11 @@
 # Component notices
 
-The executable uses the Python reader modules from Blender Tools VI (GPL-3.0-or-later).
-Their GPL text is included in licenses/blender-tools-vi. The BCPack decoder carries
-its upstream notices in blender_tools_vi.bcpack.notices, including gta6x credits.
-Other dependencies are Python, NumPy, PySide6 and Qt, ModernGL, glcontext and the
-PyInstaller bootloader.
+The [Rust component notices](native/NOTICES.md) cover the archive reader,
+texture decoders, name dictionary and dependencies. See the [license texts](native/licenses/)
+and the [Windows release notices](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.0/RPF9-Explorer-v0.2.0-notices.zip).
 
-A private build may include a separately supplied OpenRage vocabulary and a local
-index. That vocabulary is outside the reader licence. Its credits include SparkIV
-(reditec and contributors), GTA6_NameLists by Midget and GTA6-StringsDatabase by
-the OpenVI-CE team. See [OpenRage third-party notices](https://github.com/ragetools/openrage/blob/main/LICENSE-third-party.md).
+The [original viewer's notices](https://github.com/Nazzgy/RPF9-Explorer/blob/v0.1.0/NOTICES.md)
+remain available with its release.
 
 Keep private builds and game-derived previews local. This project ships no game
 executable, archives, textures or models.

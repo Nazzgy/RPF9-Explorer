@@ -1,6 +1,6 @@
 use super::*;
 
-// Same two-layer RGBA fixture as tests/test_images.py. Every layer starts
+// Same two-layer RGBA fixture as in the v0.1.0 viewer. Every layer starts
 // with its own small mip, unlike the interleaved layers of a TTPF.
 fn sample() -> Resource {
     let mut b = vec![0_u8; 256];
