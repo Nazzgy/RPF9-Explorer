@@ -15,6 +15,8 @@ and a compatible GTA VI installation. The 3D preview requires OpenGL 3.3.
 **RPF9 archive editing** is planned for a future release. Version 0.1.0 opens
 archives in read-only mode and keeps previews in memory.
 
+[How RPF9 Explorer and Blender Tools VI work together](docs/shared-workflow.md) covers the planned drag-and-drop workflow, World Editor and Animation Editor.
+
 ## Open files
 
 Run `RPF9-Explorer-v0.1.0-win-x64.exe` directly. It unpacks its runtime into a
