@@ -17,6 +17,18 @@ fn main() -> Result<()> {
     }
     println!("Body and pickup batch LODs  {:?}", report.batches);
     println!("Handling modes  {}", report.handling_modes);
+    for (file, materials) in &report.collision_materials {
+        for (shape, counts) in [("boxes", &materials.boxes), ("discs", &materials.discs)] {
+            if counts.is_empty() {
+                continue;
+            }
+            print!("Collision materials  {file}  {shape}");
+            for (id, count) in counts {
+                print!("  0x{id:04X} × {count}");
+            }
+            println!();
+        }
+    }
     for message in &report.diagnostics {
         println!("{message}");
     }

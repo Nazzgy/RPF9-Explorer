@@ -13,6 +13,13 @@ use std::{
 };
 use vicerpf_core::hash::{joaat, name64};
 
+/// Raw material IDs and child counts for the two supported collision primitives.
+#[derive(Debug, Default)]
+pub struct CollisionMaterials {
+    pub boxes: BTreeMap<u16, usize>,
+    pub discs: BTreeMap<u16, usize>,
+}
+
 #[derive(Debug, Default)]
 pub struct Report {
     /// Supported preview triangles in High, Mid, Low, Base order.
@@ -20,6 +27,8 @@ pub struct Report {
     /// Three preview levels each for the normal and pickup distant drawables.
     pub batches: [[usize; 3]; 2],
     pub handling_modes: usize,
+    /// Keep each fragment separate. Shared collision layouts repeat across LODs.
+    pub collision_materials: BTreeMap<String, CollisionMaterials>,
     pub diagnostics: Vec<String>,
 }
 
@@ -160,11 +169,12 @@ fn wheels(data: &[u8], draw: usize) -> Result<Vec<(String, usize)>> {
     Ok(bones)
 }
 
-fn physics(data: &[u8], bone_count: usize) -> Result<()> {
+fn physics(data: &[u8], bone_count: usize) -> Result<CollisionMaterials> {
+    let mut materials = CollisionMaterials::default();
     let ng = short(data, 52)?;
     let nc = short(data, 54)?;
     if ng == 0 && nc == 0 && long(data, 32)? == 0 && long(data, 40)? == 0 {
-        return Ok(());
+        return Ok(materials);
     }
     ensure!(ng > 0 && nc >= ng, "Incomplete group or child array");
     let groups = ptr(data, 32)?;
@@ -207,11 +217,24 @@ fn physics(data: &[u8], bone_count: usize) -> Result<()> {
                 short(data, child + 72)? == i && short(data, child + 74)? == j,
                 "Invalid binding for child {j} in group {i}"
             );
+            if long(data, child + 48)? == 0 {
+                continue;
+            }
+            let bound = ptr(data, child + 48)?;
+            // Geometry bounds use their own material tables. Only boxes and
+            // discs have a verified primitive ID at this offset.
+            let counts = match span(data, bound + 16, 1)?[0] {
+                3 => &mut materials.boxes,
+                8 => &mut materials.discs,
+                _ => continue,
+            };
+            let id = short(data, bound + 76)? as u16;
+            *counts.entry(id).or_default() += 1;
         }
         cursor = end;
     }
     ensure!(cursor == nc, "Unassigned children");
-    Ok(())
+    Ok(materials)
 }
 
 fn single_body_solver(data: &[u8], grid: usize, nodes: usize, cells: usize) -> Result<()> {
@@ -1130,7 +1153,18 @@ fn inspect(
             "Wrong ZFT fragment, archetype or drawable ID"
         );
         let bones = wheels(data, draw)?;
-        physics(data, bones.len()).context("Invalid fragment physics")?;
+        let materials = physics(data, bones.len()).context("Invalid fragment physics")?;
+        if !materials.boxes.is_empty() || !materials.discs.is_empty() {
+            let file = format!("{expected}.zft");
+            if materials.boxes.len() == 1
+                && let Some(n) = materials.boxes.get(&0)
+            {
+                report.diagnostics.push(format!(
+                    "Review {file}. All {n} collision boxes use material 0x0000. Check whether the default is intentional."
+                ));
+            }
+            report.collision_materials.insert(file, materials);
+        }
         if part.is_empty() {
             deformation(data, &bones, draw, &fragments.secondary)
                 .context("Invalid Base deformation")?;

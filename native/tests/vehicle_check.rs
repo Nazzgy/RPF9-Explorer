@@ -837,6 +837,65 @@ fn mapped_bone_count_uses_metadata_bit_two() {
 }
 
 #[test]
+fn collision_materials_are_counted_per_fragment_and_primitive() {
+    let f = package();
+    let image = model("testcar", true);
+    let physical = image[16 + 4096..].to_vec();
+    let mut v = image[16..16 + 4096].to_vec();
+    v.resize(5120, 0);
+    let groups = 3336;
+    let children = 3904;
+    ptr(&mut v, 32, groups);
+    ptr(&mut v, 40, children);
+    v[52] = 1;
+    v[54] = 5;
+    q(&mut v, groups - 8, 1);
+    q(&mut v, children - 16, 5);
+    set(&mut v, groups + 28, &[5, 0, 5, 0, 5, 0]);
+    // Two boxes, one disc, an unsupported geometry bound and an absent bound.
+    for (i, kind) in [3, 3, 8, 4, 0].into_iter().enumerate() {
+        let child = children + i * 80;
+        v[child + 74] = i as u8;
+        if kind != 0 {
+            let bound = 4352 + 128 * i;
+            ptr(&mut v, child + 48, bound);
+            v[bound + 16] = kind;
+            w(
+                &mut v,
+                bound + 76,
+                if kind == 3 { 0xabcd0000 } else { 0x317b },
+            );
+        }
+    }
+    let inspect = |v: &[u8]| {
+        f.put(".zft", &rsc(v.to_vec(), physical.clone(), 0x1f62));
+        check(&f.0, "testcar")
+    };
+    let warning = |s: &String| {
+        s.contains("testcar.zft") && s.contains("0x0000") && !s.starts_with("INCOMPLETE")
+    };
+    let initial = inspect(&v).unwrap();
+    assert!(initial.diagnostics.iter().any(warning));
+    let counts = &initial.collision_materials["testcar.zft"];
+    assert_eq!(counts.boxes, [(0, 2)].into());
+    assert_eq!(counts.discs, [(0x317b, 1)].into());
+    assert_eq!(initial.collision_materials.len(), 1);
+    w(&mut v, 4352 + 76, 0xffaa0123);
+    let mixed = inspect(&v).unwrap();
+    assert_eq!(
+        mixed.collision_materials["testcar.zft"].boxes,
+        [(0, 1), (0x123, 1)].into()
+    );
+    assert!(!mixed.diagnostics.iter().any(warning));
+    // Unknown shapes do not require a primitive material word.
+    ptr(&mut v, children + 3 * 80 + 48, 5088);
+    v[5088 + 16] = 4;
+    inspect(&v).unwrap();
+    v[5088 + 16] = 3;
+    assert!(inspect(&v).is_err());
+}
+
+#[test]
 fn validate_physics_allocations_and_child_owners() {
     let f = package();
     let mut image = model("testcar", true);

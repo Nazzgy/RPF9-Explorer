@@ -113,6 +113,11 @@ authored passive hoods and tailgates, the checker verifies the paired
 regions, parent bindings and hinge markers. Other multi-body layouts
 remain outside these checks.
 
+The development checker also lists raw collision material IDs by ZFT
+and primitive type. A set of boxes with only ID zero deserves a closer
+look when investigating missing impact effects. Zero can be valid on
+helper shapes. Triangle-based bounds store their materials separately.
+
 The command reports triangle counts and handling modes. Invalid data and
 `INCOMPLETE` diagnostics produce a nonzero exit code. A successful check leaves
 driving behaviour, damage and registration in the shared game tables unverified.
