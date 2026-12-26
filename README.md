@@ -118,6 +118,11 @@ and primitive type. A set of boxes with only ID zero deserves a closer
 look when investigating missing impact effects. Zero can be valid on
 helper shapes. Triangle-based bounds store their materials separately.
 
+For vehicle window tables, the development checker reports the number of
+shatter maps per fragment and checks the record spans, encoded rows, glass
+materials and geometry links. Missing maps remain valid for older exports.
+The checker does not simulate projectile impacts.
+
 The command reports triangle counts and handling modes. Invalid data and
 `INCOMPLETE` diagnostics produce a nonzero exit code. A successful check leaves
 driving behaviour, damage and registration in the shared game tables unverified.

@@ -18,6 +18,8 @@ use vicerpf_core::hash::{joaat, name64};
 pub struct CollisionMaterials {
     pub boxes: BTreeMap<u16, usize>,
     pub discs: BTreeMap<u16, usize>,
+    /// Glass primitives whose material word has its high bit clear.
+    pub unflagged_windows: Vec<usize>,
 }
 
 #[derive(Debug, Default)]
@@ -29,6 +31,8 @@ pub struct Report {
     pub handling_modes: usize,
     /// Keep each fragment separate. Shared collision layouts repeat across LODs.
     pub collision_materials: BTreeMap<String, CollisionMaterials>,
+    /// Number of window records per fragment, including zero for an absent map.
+    pub shatter_maps: BTreeMap<String, usize>,
     pub diagnostics: Vec<String>,
 }
 
@@ -230,11 +234,185 @@ fn physics(data: &[u8], bone_count: usize) -> Result<CollisionMaterials> {
             };
             let id = short(data, bound + 76)? as u16;
             *counts.entry(id).or_default() += 1;
+            if matches!(id, 0x364f | 0x5dcc) && word(data, bound + 76)? & 0x80000000 == 0 {
+                materials.unflagged_windows.push(j);
+            }
         }
         cursor = end;
     }
     ensure!(cursor == nc, "Unassigned children");
     Ok(materials)
+}
+
+// CWGV row offsets start at the end of the u16 directory. Pixel values may
+// contain literal FF bytes, so read inclusive lengths before looking for a stop.
+fn pane_pixels(pane: &[u8]) -> Result<()> {
+    let width = short(pane, 72)?;
+    let height = short(pane, 74)?;
+    let flags = word(pane, 96)?;
+    ensure!((flags >> 16) & 0xfff == 2, "Unsupported CWGV version");
+    let payload = span(pane, 112, word(pane, 76)? as usize)?;
+    if payload.is_empty() && (width, height) == (1, 1) {
+        return Ok(());
+    }
+    ensure!(
+        (1..=255).contains(&width) && height > 0,
+        "Invalid CWGV dimensions"
+    );
+    let rows = payload
+        .get(2 * height..)
+        .context("Truncated CWGV row directory")?;
+    let run = |row: &[u8]| -> Result<(usize, usize, usize)> {
+        let first = span(row, 0, 2)?;
+        let (lo, hi) = (first[0] as usize, first[1] as usize);
+        ensure!(lo <= hi && hi < width, "Invalid CWGV run");
+        Ok((lo, hi, 3 + hi - lo))
+    };
+    ensure!(short(payload, 0)? == 0, "Invalid first CWGV offset");
+    for i in 0..height {
+        let start = short(payload, 2 * i)?;
+        let end = if i + 1 == height {
+            rows.len()
+        } else {
+            short(payload, 2 * i + 2)?
+        };
+        let row = rows.get(start..end).context("Invalid CWGV row offsets")?;
+        if flags & 0x10000000 != 0 && row == [255] {
+            continue;
+        }
+        let (_, hi, next) = run(row)?;
+        let tail = row.get(next..).context("Truncated CWGV run")?;
+        if tail == [255] {
+            continue;
+        }
+        let (second, _, size) = run(tail)?;
+        ensure!(
+            second > hi + 1 && tail.len() == size,
+            "Invalid second CWGV run"
+        );
+    }
+    Ok(())
+}
+
+// The pane stores a geometry ordinal in model 0 of slot 0. Mid and Low
+// can have different geometry orders even when sharing the same ZFT.
+fn pane_owners(r: &Resource, draw: usize, index: usize, bones: usize) -> Result<BTreeSet<usize>> {
+    let data = &r.bytes[..r.virtual_size];
+    let list = ptr(data, draw + 80)?;
+    ensure!(short(data, list + 8)? > 0, "Missing pane model");
+    let model = ptr(data, ptr(data, list)?)?;
+    let geometries = short(data, model + 54)?;
+    ensure!(
+        index < geometries && geometries == short(data, model + 16)?,
+        "Invalid pane geometry ordinal"
+    );
+    let slot = short(data, ptr(data, model + 32)? + 2 * index)?;
+    let group = ptr(data, draw + 16)?;
+    ensure!(slot < short(data, group + 24)?, "Invalid pane shader index");
+    let shader = ptr(data, ptr(data, group + 16)? + 8 * slot)?;
+    ensure!(
+        word(data, shader)? == joaat("standard_vehicle_glass"),
+        "Pane geometry lacks the window shader"
+    );
+    let mask = span(data, ptr(data, model + 40)? + 144 * index, 144)?;
+    let geom = ptr(data, ptr(data, model + 8)? + 8 * index)?;
+    let vb = ptr(data, geom + 8)?;
+    let decl = ptr(data, vb + 64)?;
+    let count = long(data, decl + 312)? >> 10;
+    let width = span(data, decl + 228, 1)?[0] as usize;
+    ensure!(
+        (1..=65535).contains(&count) && matches!(width, 1 | 2),
+        "Invalid pane bone channel"
+    );
+    let start = long(data, vb + 24)?
+        .checked_sub(0x60000000)
+        .context("Invalid pane vertex pointer")?;
+    let physical = &r.bytes[r.virtual_size..];
+    let len = word(data, vb + 8)? as usize * (short(data, vb + 12)? & 4095);
+    let stream = span(physical, usize::try_from(start)?, len)?;
+    let ids = span(
+        stream,
+        word(data, decl + 80)? as usize,
+        width * count as usize,
+    )?;
+    let mut owners = BTreeSet::new();
+    for bytes in ids.chunks_exact(width) {
+        let id = if width == 1 {
+            bytes[0] as usize
+        } else {
+            short(bytes, 0)? & 4095
+        };
+        ensure!(
+            id < bones && id < mask.len() * 8 && mask[id / 8] & (1 << (id % 8)) != 0,
+            "Invalid pane joint or mask"
+        );
+        owners.insert(id);
+    }
+    Ok(owners)
+}
+
+fn shatter_maps(r: &Resource, draw: usize, bones: usize) -> Result<BTreeSet<usize>> {
+    let data = &r.bytes[..r.virtual_size];
+    let mut mapped = BTreeSet::new();
+    if long(data, 240)? == 0 {
+        return Ok(mapped);
+    }
+    let base = ptr(data, 240)?;
+    let table = span(data, base, word(data, base + 8)? as usize)?;
+    ensure!(
+        base.is_multiple_of(16) && span(table, 0, 4)? == b"HWGV" && short(table, 4)? == 112,
+        "Invalid HWGV header"
+    );
+    let count = short(table, 6)?;
+    let children = short(data, 54)?;
+    ensure!(count <= children, "Too many CWGV records");
+    span(table, 12, 8 * count)?;
+    let mut previous = 12 + 8 * count;
+    let mut geometry = BTreeMap::new();
+    for i in 0..count {
+        let child = word(table, 12 + i * 8)? as usize;
+        let offset = word(table, 16 + i * 8)? as usize;
+        ensure!(
+            child < children && mapped.last().is_none_or(|&prior| prior < child),
+            "Unsorted, duplicate or invalid CWGV child"
+        );
+        mapped.insert(child);
+        ensure!(
+            offset == previous.next_multiple_of(16)
+                && span(table, previous, offset - previous)?
+                    .iter()
+                    .all(|&b| b == 0),
+            "Overlapping or misaligned CWGV record"
+        );
+        let header = span(table, offset, 112)?;
+        ensure!(
+            &header[64..68] == b"CWGV" && short(header, 68)? == child,
+            "Wrong CWGV identity"
+        );
+        let size = 112 + word(header, 76)? as usize;
+        pane_pixels(span(table, offset, size)?)?;
+        previous = offset + size;
+        let ordinal = short(header, 70)?;
+        let row = ptr(data, 40)? + 80 * child;
+        ptr(data, row + 48).context("Missing CWGV collision bound")?;
+        let group = short(data, row + 72)?;
+        let bone = short(data, ptr(data, 32)? + 112 * group + 16)?;
+        if let std::collections::btree_map::Entry::Vacant(slot) = geometry.entry(ordinal) {
+            slot.insert(pane_owners(r, draw, ordinal, bones)?);
+        }
+        ensure!(
+            geometry[&ordinal].contains(&bone),
+            "CWGV child {child} and render geometry disagree on the pane joint"
+        );
+    }
+    if count != 0 {
+        ensure!(
+            table.len() == previous.next_multiple_of(16)
+                && table[previous..].iter().all(|&b| b == 0),
+            "Invalid HWGV length or padding"
+        );
+    }
+    Ok(mapped)
 }
 
 fn single_body_solver(data: &[u8], grid: usize, nodes: usize, cells: usize) -> Result<()> {
@@ -1154,8 +1332,18 @@ fn inspect(
         );
         let bones = wheels(data, draw)?;
         let materials = physics(data, bones.len()).context("Invalid fragment physics")?;
+        let panes = shatter_maps(r, draw, bones.len()).context("Invalid window shatter map")?;
+        let file = format!("{expected}.zft");
+        report.shatter_maps.insert(file.clone(), panes.len());
+        let missing = materials
+            .unflagged_windows
+            .iter()
+            .filter(|j| !panes.contains(*j))
+            .count();
+        if missing > 0 {
+            report.diagnostics.push(format!("Review {file}. {missing} glass primitives have no shatter map and no high material flag."));
+        }
         if !materials.boxes.is_empty() || !materials.discs.is_empty() {
-            let file = format!("{expected}.zft");
             if materials.boxes.len() == 1
                 && let Some(n) = materials.boxes.get(&0)
             {

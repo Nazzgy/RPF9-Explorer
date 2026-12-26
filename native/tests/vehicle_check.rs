@@ -836,6 +836,190 @@ fn mapped_bone_count_uses_metadata_bit_two() {
     }
 }
 
+// Glass on a synthetic single-joint fragment. The table offsets are relative
+// to HWGV, while row starts are relative to the end of the row directory.
+fn pane_fixture(width: u16, height: u16, pixels: &[u8]) -> Vec<u8> {
+    let source = model("testcar", true);
+    let mut v = source[16..4112].to_vec();
+    let mut physical = source[4112..].to_vec();
+    let table = 5120;
+    let pane = table + 32;
+    let size = (32 + 112 + pixels.len()).next_multiple_of(16);
+    v.resize(table + size, 0);
+    ptr(&mut v, 32, 3336);
+    ptr(&mut v, 40, 3904);
+    w(&mut v, 52, 65537);
+    q(&mut v, 3328, 1);
+    q(&mut v, 3888, 1);
+    set(&mut v, 3336 + 28, &[1, 0, 1, 0, 1, 0]);
+    ptr(&mut v, 3904 + 48, 4096);
+    v[4096 + 16] = 3;
+    w(&mut v, 4096 + 76, 0x8400364f);
+    w(&mut v, 2336, joaat("standard_vehicle_glass"));
+    ptr(&mut v, 648 + 32, 4240);
+    ptr(&mut v, 648 + 40, 4256);
+    v[4256] = 1;
+    v[648 + 16] = 1;
+    ptr(&mut v, 1824 + 64, 4400);
+    v[4400 + 208] = 12;
+    v[4400 + 228] = 2;
+    v[4400 + 280] = 57;
+    w(&mut v, 4400 + 80, 48);
+    q(&mut v, 4400 + 312, 3 << 10);
+    w(&mut v, 1824 + 8, 16);
+    v[1824 + 12] = 4;
+    physical[48..54].fill(0);
+    ptr(&mut v, 240, table);
+    set(&mut v, table, b"HWGV");
+    w(&mut v, table + 4, 112 | (1 << 16));
+    w(&mut v, table + 8, size as u32);
+    w(&mut v, table + 16, 32);
+    set(&mut v, pane + 64, b"CWGV");
+    w(
+        &mut v,
+        pane + 72,
+        u32::from(width) | (u32::from(height) << 16),
+    );
+    w(&mut v, pane + 76, pixels.len() as u32);
+    w(&mut v, pane + 96, 0x20000);
+    set(&mut v, pane + 112, pixels);
+    rsc(v, physical, 0x1f62)
+}
+
+#[test]
+fn shatter_map_links_and_nonfatal_missing_glass() {
+    let f = package();
+    let inspect = |image: &[u8]| {
+        f.put(".zft", image);
+        check(&f.0, "testcar")
+    };
+    let img = pane_fixture(
+        7,
+        2,
+        &[0, 0, 6, 0, 1, 3, 12, 255, 37, 255, 0, 1, 1, 2, 5, 5, 4],
+    );
+    let report = inspect(&img).unwrap();
+    assert_eq!(report.shatter_maps["testcar.zft"], 1);
+    assert_eq!(report.shatter_maps["testcar_mid.zft"], 0);
+    let mut missing = img.clone();
+    q(&mut missing, 16 + 240, 0);
+    w(&mut missing, 16 + 4096 + 76, 0x364f);
+    let report = inspect(&missing).unwrap();
+    assert_eq!(report.shatter_maps["testcar.zft"], 0);
+    assert!(report.diagnostics.iter().any(|d| d.contains("testcar.zft")
+        && d.contains("shatter")
+        && !d.starts_with("INCOMPLETE")));
+    let table = 5120;
+    let pane = table + 32;
+    for offset in [
+        table,
+        table + 4,
+        table + 12,
+        table + 16,
+        table + 24,
+        table + 175,
+        pane + 64,
+        pane + 68,
+        pane + 70,
+        pane + 98,
+        pane + 112,
+        pane + 114,
+        2336,
+        4240,
+        4256,
+        648 + 16,
+        4400 + 228,
+        img.len() - 512 - 16 + 48,
+    ] {
+        let mut bad = img.clone();
+        bad[16 + offset] ^= 1;
+        let err = inspect(&bad).expect_err(&format!("field {offset}"));
+        assert!(format!("{err:#}").contains("shatter"), "{offset}: {err:#}");
+    }
+    for field in [table + 8, table + 16, pane + 76, 4400 + 80] {
+        let mut bad = img.clone();
+        w(&mut bad, 16 + field, u32::MAX);
+        assert!(inspect(&bad).is_err());
+    }
+}
+
+#[test]
+fn panes_can_share_geometry_and_use_a_different_shader_ordinal() {
+    let f = package();
+    let source = pane_fixture(1, 1, &[]);
+    let mut v = source[16..source.len() - 512].to_vec();
+    let physical = source[source.len() - 512..].to_vec();
+    let inspect = |v: &[u8]| {
+        f.put(".zft", &rsc(v.to_vec(), physical.clone(), 0x1f62));
+        check(&f.0, "testcar")
+    };
+    // Both records refer to geometry 0. Only material 1 is window glass.
+    v[2224] = 2;
+    ptr(&mut v, 2308, 4752);
+    w(&mut v, 2336, 0);
+    w(&mut v, 4752, joaat("standard_vehicle_glass"));
+    v[4240] = 1;
+    v[54] = 2;
+    q(&mut v, 3888, 2);
+    set(&mut v, 3336 + 28, &[2, 0, 2, 0, 2, 0]);
+    ptr(&mut v, 3904 + 80 + 48, 4880);
+    v[3904 + 80 + 74] = 1;
+    v[4880 + 16] = 3;
+    w(&mut v, 4880 + 76, 0x8400364f);
+    v.extend_from_within(5152..5264);
+    v[5120 + 6] = 2;
+    w(&mut v, 5120 + 8, 256);
+    w(&mut v, 5120 + 20, 1);
+    w(&mut v, 5120 + 24, 144);
+    v[5264 + 68] = 1;
+    assert_eq!(inspect(&v).unwrap().shatter_maps["testcar.zft"], 2);
+    for (field, value) in [
+        (5120 + 24, 128),
+        (5120 + 24, 145),
+        (5120 + 8, 255),
+        (5120 + 20, 2),
+    ] {
+        let mut bad = v.clone();
+        w(&mut bad, field, value);
+        assert!(inspect(&bad).is_err());
+    }
+    v[5120 + 20] = 0;
+    v[5264 + 68] = 0;
+    assert!(inspect(&v).is_err());
+}
+
+#[test]
+fn shatter_runs_are_bounded_by_each_row() {
+    let f = package();
+    let inspect = |width, height, samples: &[u8]| {
+        f.put(".zft", &pane_fixture(width, height, samples));
+        check(&f.0, "testcar")
+    };
+    inspect(1, 1, &[]).unwrap();
+    inspect(3, 1, &[0, 0, 0, 0, 255, 2, 2, 255]).unwrap();
+    inspect(4, 1, &[0, 0, 0, 3, 255, 255, 255, 255, 255]).unwrap();
+    let mut placeholder = pane_fixture(74, 2, &[0, 0, 1, 0, 255, 255]);
+    w(&mut placeholder, 16 + 5152 + 96, 0x10020001);
+    f.put(".zft", &placeholder);
+    check(&f.0, "testcar").unwrap();
+    for row in [
+        &[][..],
+        &[0, 0, 255],
+        &[0, 0, 2, 0, 0, 255],
+        &[0, 0, 0, 4, 0, 0, 0, 0, 0, 255],
+        &[0, 0, 0, 0, 1],
+        &[0, 0, 0, 0, 1, 255, 0],
+        &[0, 0, 0, 0, 1, 2],
+        &[0, 0, 0, 0, 1, 1, 1, 4],
+        &[0, 0, 0, 0, 1, 2, 3, 4],
+        &[0, 0, 0, 0, 1, 2, 4, 4, 4, 4],
+    ] {
+        assert!(inspect(4, 1, row).is_err(), "{row:?}");
+    }
+    assert!(inspect(4, 2, &[0, 0, 0, 0, 0, 0, 1, 255]).is_err());
+    assert!(inspect(0, 1, &[0, 0, 0, 0, 1, 255]).is_err());
+}
+
 #[test]
 fn collision_materials_are_counted_per_fragment_and_primitive() {
     let f = package();
