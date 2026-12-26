@@ -214,17 +214,447 @@ fn physics(data: &[u8], bone_count: usize) -> Result<()> {
     Ok(())
 }
 
-fn deformation(data: &[u8], bones: &[(String, usize)]) -> Result<()> {
+fn single_body_solver(data: &[u8], grid: usize, nodes: usize, cells: usize) -> Result<()> {
+    let field = grid + 240;
+    if span(data, field, 16)? == [0; 16] {
+        return Ok(());
+    }
+    // The exported arrays use paired u16 count/capacity fields. Never
+    // follow a virtual pointer into the physical page or an earlier array.
+    let mut spans = vec![(grid, grid + 256)];
+    let mut array = |at, count, stride, name: &str| -> Result<usize> {
+        ensure!(
+            count > 0 && short(data, at + 8)? == count && short(data, at + 10)? == count,
+            "Invalid solver {name} count or capacity"
+        );
+        let base = ptr(data, at).with_context(|| format!("Invalid solver {name} pointer"))?;
+        let size = count * stride;
+        span(data, base, size).with_context(|| format!("Truncated solver {name} array"))?;
+        ensure!(
+            spans
+                .iter()
+                .all(|&(lo, hi)| base + size <= lo || base >= hi),
+            "Overlapping solver {name} array"
+        );
+        spans.push((base, base + size));
+        Ok(base)
+    };
+    let root = array(field, 1, 360, "root")?;
+    let points = array(root, nodes, 16, "point")?;
+    let bricks = array(root + 80, cells, 44, "cell")?;
+    let hinges = short(data, root + 136)?;
+    ensure!(
+        data[root + 251] == u8::from(hinges != 0),
+        "Invalid solver hinge flag for {hinges} hinges"
+    );
+    let finite = |at, n, label: &str| -> Result<()> {
+        for i in 0..n {
+            ensure!(
+                f32::from_bits(word(data, at + i * 4)?).is_finite(),
+                "Non-finite solver {label} value"
+            );
+        }
+        Ok(())
+    };
+    finite(root + 280, 1, "mass")?;
+    finite(points, 4 * nodes, "point")?;
+    for i in 0..cells {
+        let at = bricks + 44 * i;
+        for j in 0..8 {
+            ensure!(
+                short(data, at + 2 * j)? < nodes,
+                "Invalid solver corner {j} in cell {i}"
+            );
+        }
+        finite(at + 16, 7, "cell")?;
+    }
+    if hinges == 0 {
+        ensure!(
+            span(data, root + 128, 16)? == [0; 16],
+            "Invalid empty hinge array"
+        );
+    } else {
+        let base = array(root + 128, hinges, 40, "hinge")?;
+        for i in 0..hinges {
+            let at = base + 40 * i;
+            for j in 0..6 {
+                ensure!(
+                    short(data, at + 2 * j)? < nodes,
+                    "Invalid node {j} in solver hinge {i}"
+                );
+            }
+            finite(at + 12, 7, "hinge")?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Fragments {
+    skeleton: Option<Vec<(String, usize)>>,
+    // High and Mid are inspected before Base. Only Base identifies the grid layout.
+    secondary: Vec<Option<u32>>,
+}
+
+fn drawable_link(data: &[u8], draw: usize) -> Result<u32> {
+    let id = word(data, draw + 256)?;
+    ensure!(
+        word(data, draw + 200)? == 1
+            && id & 0xffff == 1
+            && span(data, ptr(data, draw + 232)?, 5)? == b"skel\0",
+        "Invalid drawable deformation link"
+    );
+    Ok(id)
+}
+
+#[derive(Clone, Copy)]
+struct Region {
+    flags: usize,
+    bone: usize,
+    nodes: usize,
+    first_node: usize,
+    cells: usize,
+    first_cell: usize,
+    pair: usize,
+}
+
+impl Region {
+    fn contains(&self, cell: usize) -> bool {
+        (self.first_cell..self.first_cell + self.cells).contains(&cell)
+    }
+}
+
+fn grid_array(data: &[u8], field: usize, count: usize, stride: usize) -> Result<usize> {
+    ensure!(
+        short(data, field + 8)? == count && short(data, field + 10)? == count,
+        "Invalid grid array count at {field}"
+    );
+    let start = ptr(data, field)?;
+    span(data, start, count * stride)?;
+    Ok(start)
+}
+
+fn regions(data: &[u8], grid: usize, bones: &[(String, usize)]) -> Result<Vec<Region>> {
+    let n = short(data, grid + 56)?;
+    let panels = (n - 1) / 2;
+    let base = grid_array(data, grid + 48, n, 22)?;
+    let nn = short(data, grid + 72)?;
+    let nc = short(data, grid + 104)?;
+    let xyz = grid_array(data, grid + 64, nn, 12)?;
+    let cells = grid_array(data, grid + 96, nc, 32)?;
+    let mut list = Vec::with_capacity(n);
+    let mut node = 0;
+    let mut cell = 0;
+    for i in 0..n {
+        let at = base + 22 * i;
+        let r = Region {
+            flags: short(data, at)?,
+            nodes: short(data, at + 4)?,
+            first_node: short(data, at + 6)?,
+            cells: short(data, at + 8)?,
+            first_cell: short(data, at + 10)?,
+            bone: short(data, at + 12)?,
+            pair: short(data, at + 20)?,
+        };
+        ensure!(
+            r.nodes >= 8
+                && r.cells > 0
+                && r.first_node == node
+                && r.first_cell == cell
+                && node + r.nodes <= nn
+                && cell + r.cells <= nc
+                && r.bone < bones.len(),
+            "Invalid region {i} range"
+        );
+        let (flags, dimension, parent, solver, pair) = if i == 0 {
+            (7, 3, 65535, 0, 65535)
+        } else if i <= panels {
+            (40, 2, 0, 65535, i + panels)
+        } else {
+            (49, 2, 0, 65535, i - panels)
+        };
+        ensure!(
+            r.flags == flags
+                && short(data, at + 2)? == dimension
+                && short(data, at + 14)? == parent
+                && short(data, at + 16)? == solver
+                && short(data, at + 18)? == 65535
+                && r.pair == pair
+                && (i != 0 || r.bone == 0),
+            "Wrong descriptor for region {i}"
+        );
+        for j in cell..cell + r.cells {
+            for k in 0..8 {
+                let v = short(data, cells + 32 * j + 2 * k)?;
+                ensure!(
+                    (node..node + r.nodes).contains(&v),
+                    "Corner outside region {i} in cell {j}"
+                );
+            }
+        }
+        node += r.nodes;
+        cell += r.cells;
+        list.push(r);
+    }
+    ensure!(node == nn && cell == nc, "Unassigned nodes or cells");
+    if panels == 0 {
+        return Ok(list);
+    }
+    let root = list[0];
+    let anchors = grid_array(data, grid + 112, nn - root.nodes, 8)?;
+    let samples = grid_array(data, grid + 80, nc, 2)?;
+    grid_array(data, grid + 224, root.cells, 112)?;
+    grid_array(data, grid + 296, n, 120)?;
+    for i in 0..nc {
+        ensure!(
+            short(data, samples + 2 * i)? == if i < root.cells { i } else { 65535 },
+            "Invalid collision field for cell {i}"
+        );
+    }
+    let markers = ptr(data, grid + 32)?;
+    for (i, panel) in list.iter().enumerate().take(1 + panels).skip(1) {
+        let mirror = list[panel.pair];
+        ensure!(
+            panel.bone == mirror.bone && panel.nodes == mirror.nodes && panel.cells == mirror.cells,
+            "Unequal paired panel regions"
+        );
+        let (name, parent) = &bones[panel.bone];
+        let pivot = markers + 48 * panel.bone;
+        ensure!(
+            matches!(name.as_str(), "bonnet" | "boot")
+                && *parent == 0
+                && short(data, pivot)? == 1031
+                && short(data, pivot + 4)? == 0
+                && short(data, pivot + 6)? == i
+                && root.contains(short(data, pivot + 8)?),
+            "Invalid panel pivot {name}"
+        );
+        let mesh_name = format!("{name}_mesh");
+        if let Some(mesh) = bones.iter().position(|(key, _)| key == &mesh_name) {
+            let marker = markers + 48 * mesh;
+            ensure!(
+                bones[mesh].1 == panel.bone
+                    && short(data, marker)? == 3
+                    && short(data, marker + 4)? == panel.pair
+                    && short(data, marker + 6)? == 65535
+                    && mirror.contains(short(data, marker + 8)?),
+                "Invalid child marker for {name}"
+            );
+        }
+        for (start, stride, origin) in [(xyz, 12, 0), (anchors, 8, root.nodes)] {
+            let at = |row: Region| start + (row.first_node - origin) * stride;
+            ensure!(
+                span(data, at(*panel), stride * panel.nodes)?
+                    == span(data, at(mirror), stride * panel.nodes)?,
+                "Paired positions or anchors differ for {name}"
+            );
+        }
+        for j in 0..panel.nodes {
+            let offset = anchors + 8 * (panel.first_node - root.nodes + j);
+            ensure!(
+                root.contains(short(data, offset)?),
+                "Panel anchor outside root cells"
+            );
+        }
+        for j in 0..panel.cells {
+            for k in 0..8 {
+                let corner = |r: Region| short(data, cells + 32 * (r.first_cell + j) + 2 * k);
+                ensure!(
+                    corner(*panel)? - panel.first_node == corner(mirror)? - mirror.first_node,
+                    "Paired corners differ for {name}"
+                );
+            }
+        }
+    }
+    Ok(list)
+}
+
+fn render_map(
+    data: &[u8],
+    grid: usize,
+    draw: usize,
+    secondary: &[Option<u32>],
+    bodies: &[Region],
+) -> Result<()> {
+    let map = ptr(data, 232).context("Missing Base render map")?;
+    let header = span(data, map, 208)?;
+    ensure!(word(data, map)? == 1001, "Invalid render map version");
+    ensure!(
+        header[64..].iter().all(|&b| b == 0),
+        "Unexpected render map tail"
+    );
+    let id = drawable_link(data, draw)?;
+    ensure!(
+        short(data, map + 4)? == short(data, grid + 20)?
+            && short(data, map + 6)? == (id >> 16) as usize,
+        "Mismatched grid and drawable identifiers"
+    );
+    ensure!(
+        secondary == [Some(id), Some(id)],
+        "High and Mid must reference the Base render map without owning a copy"
+    );
+    let joints = short(data, grid + 40)?;
+    let nodes = short(data, grid + 72)?;
+    let cells = short(data, grid + 104)?;
+    let mut spans = vec![(map, map + 208)];
+    let mut table = |offset, count, stride| -> Result<usize> {
+        let field = map + offset;
+        ensure!(
+            short(data, field + 8)? == count && short(data, field + 10)? == count,
+            "Invalid render map table count at +{offset}"
+        );
+        let pos = ptr(data, field)?;
+        let size = count * stride;
+        span(data, pos, size)?;
+        ensure!(
+            spans.iter().all(|&(lo, hi)| pos + size <= lo || pos >= hi),
+            "Overlapping render map table at +{offset}"
+        );
+        spans.push((pos, pos + size));
+        Ok(pos)
+    };
+    let packed = table(16, 2 + nodes + cells, 16)?;
+    let joint_map = table(32, joints, 8)?;
+    let region = table(48, bodies.len(), 8)?;
+    for (i, expected) in [
+        joints,
+        bodies.len(),
+        nodes,
+        cells,
+        2,
+        2 + nodes,
+        0xffff_ffff,
+        0xffff_ffff,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ensure!(
+            word(data, packed + i * 4)? as usize == expected,
+            "Wrong packed header word {i}"
+        );
+    }
+    let positions = ptr(data, grid + 64)?;
+    let topology = ptr(data, grid + 96)?;
+    for i in 0..nodes {
+        let xyz = span(data, positions + 12 * i, 12)?;
+        let row = span(data, packed + 32 + 16 * i, 16)?;
+        ensure!(
+            row[..12] == *xyz
+                && row[12..] == xyz[..4]
+                && xyz
+                    .chunks_exact(4)
+                    .all(|b| f32::from_le_bytes(b.try_into().unwrap()).is_finite()),
+            "Wrong XYZX at node {i}"
+        );
+    }
+    for i in 0..cells {
+        ensure!(
+            span(data, packed + 32 + 16 * (nodes + i), 16)? == span(data, topology + 32 * i, 16)?,
+            "Wrong packed corners in cell {i}"
+        );
+    }
+    let markers = ptr(data, grid + 32)?;
+    for i in 0..joints {
+        let marker = markers + 48 * i;
+        let row = joint_map + 8 * i;
+        let rigid = short(data, marker)? & 0x200 != 0;
+        let root = short(data, marker + 6)?;
+        let owner = short(data, marker + 4)?;
+        let cell = short(data, marker + 8)?;
+        if cell != 65535 {
+            ensure!(
+                bodies
+                    .get(owner)
+                    .is_some_and(|region| region.contains(cell)),
+                "Wrong marker cell owner for joint {i}"
+            );
+        }
+        let expected = bodies.iter().position(|r| r.bone == i).unwrap_or(65535);
+        ensure!(root == expected, "Wrong region root for joint {i}");
+        let (body, first) = if rigid {
+            (65535, 65535)
+        } else {
+            let mut j = if root == 65535 { owner } else { root };
+            let r = bodies.get(j).context("Invalid render body")?;
+            if r.flags & 8 != 0 {
+                j = r.pair;
+            }
+            (j, bodies.get(j).context("Invalid render pair")?.first_cell)
+        };
+        ensure!(
+            short(data, row)? == body
+                && short(data, row + 2)? == first
+                && short(data, row + 4)? == root
+                && short(data, row + 6)? == short(data, marker + 2)?,
+            "Wrong render binding for joint {i}"
+        );
+    }
+    for (i, r) in bodies.iter().enumerate() {
+        let row = region + 8 * i;
+        ensure!(
+            short(data, row)? == (r.flags >> 3) & 1
+                && short(data, row + 2)? == r.pair
+                && short(data, row + 4)? == r.cells
+                && short(data, row + 6)? == r.first_cell,
+            "Wrong render region {i}"
+        );
+    }
+    Ok(())
+}
+
+fn deformation(
+    data: &[u8],
+    bones: &[(String, usize)],
+    draw: usize,
+    secondary: &[Option<u32>],
+) -> Result<()> {
     if long(data, 160)? == 0 {
         return Ok(());
     }
     let grid = ptr(data, 160)?;
-    // Only the authored single-body layout uses this inheritance rule.
-    if word(data, grid)? != 675 || short(data, grid + 56)? != 1 {
+    if word(data, grid)? != 675 {
         return Ok(());
     }
+    let count = short(data, grid + 56)?;
+    let declared = word(data, grid + 8)? as usize;
+    // Stock multi-body solvers can carry different hinge and ownership rules.
+    // Only opt into the authored 40/49 panel layout when its signature matches.
+    if count != 1 {
+        let candidate = if matches!(count, 3 | 5) {
+            count
+        } else {
+            declared
+        };
+        if !matches!(candidate, 3 | 5) {
+            return Ok(());
+        }
+        let panels = (candidate - 1) / 2;
+        let signature = declared == count
+            && word(data, grid + 12)? as usize == panels + 1
+            && word(data, grid + 16)? as usize == panels;
+        let Some(p) = ptr(data, grid + 48).ok() else {
+            ensure!(
+                !signature || short(data, grid + 248)? != 1,
+                "Missing panel regions"
+            );
+            return Ok(());
+        };
+        let primary = short(data, p + 22).ok() == Some(40);
+        let mirror = short(data, p + 22 * (1 + panels)).ok() == Some(49);
+        if !(primary && mirror || (primary || mirror) && signature && short(data, grid + 248)? == 1)
+        {
+            return Ok(());
+        }
+        ensure!(
+            signature
+                && word(data, grid + 4)? as usize == bones.len()
+                && short(data, grid + 248)? == 1,
+            "Invalid passive panel counts"
+        );
+    }
     ensure!(
-        short(data, grid + 40)? == bones.len(),
+        short(data, grid + 40)? == bones.len() && short(data, grid + 42)? == bones.len(),
         "Deformation marker count differs from skeleton"
     );
     let markers = ptr(data, grid + 32)?;
@@ -254,6 +684,20 @@ fn deformation(data: &[u8], bones: &[(String, usize)]) -> Result<()> {
             cell < cells || (cell == 0xffff && flags & 1 == 0),
             "Invalid deformation cell for {name}"
         );
+    }
+    let nodes = short(data, grid + 72)?;
+    let root = if count == 1 {
+        (nodes, cells)
+    } else {
+        let row = ptr(data, grid + 48)?;
+        (short(data, row + 4)?, short(data, row + 8)?)
+    };
+    single_body_solver(data, grid, root.0, root.1)?;
+    if long(data, grid + 240)? != 0 {
+        let bodies =
+            regions(data, grid, bones).context("Invalid deformation render map regions")?;
+        render_map(data, grid, draw, secondary, &bodies)
+            .context("Invalid deformation render map")?;
     }
     Ok(())
 }
@@ -653,7 +1097,7 @@ fn inspect(
     stem: &str,
     suffix: &str,
     report: &mut Report,
-    skeleton: &mut Option<Vec<(String, usize)>>,
+    fragments: &mut Fragments,
 ) -> Result<()> {
     let data = &r.bytes[..r.virtual_size];
     if suffix.ends_with(".zmt") {
@@ -688,16 +1132,24 @@ fn inspect(
         let bones = wheels(data, draw)?;
         physics(data, bones.len()).context("Invalid fragment physics")?;
         if part.is_empty() {
-            deformation(data, &bones).context("Invalid Base deformation")?;
+            deformation(data, &bones, draw, &fragments.secondary)
+                .context("Invalid Base deformation")?;
+        } else {
+            // Defer this check until Base confirms that a render map is required.
+            fragments.secondary.push(if long(data, 232)? == 0 {
+                drawable_link(data, draw).ok()
+            } else {
+                None
+            });
         }
-        if let Some(other) = skeleton {
+        if let Some(other) = &fragments.skeleton {
             ensure!(
                 other == &bones,
                 "Different bone hierarchy across vehicle fragments"
             );
         } else {
             check_mounts(&bones, report);
-            *skeleton = Some(bones);
+            fragments.skeleton = Some(bones);
         }
         match part {
             "_hi" => report.triangles[0] = geometry::<1>(r, draw)?[0],
@@ -772,11 +1224,11 @@ pub fn check(folder: &Path, stem: &str) -> Result<Report> {
         missing.join(", ")
     );
     let mut report = Report::default();
-    let mut skeleton = None;
+    let mut fragments = Fragments::default();
     for (suffix, version) in FILES {
         let file = format!("{stem}{suffix}");
         let mut resource = read(&folder.join(&file), version).with_context(|| file.clone())?;
-        inspect(&mut resource, stem, suffix, &mut report, &mut skeleton).with_context(|| file)?;
+        inspect(&mut resource, stem, suffix, &mut report, &mut fragments).with_context(|| file)?;
     }
     Ok(report)
 }

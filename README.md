@@ -107,6 +107,12 @@ It checks IDs, geometry slots, texture ownership, skeletons, physics arrays
 and handling entries. For the supported single-body deformation grid it
 checks the parent chain and the first joint's cell binding.
 
+**Development builds after 0.3.0** also check the body solver, the Base
+render map and matching drawable identifiers across the three ZFTs. For
+authored passive hoods and tailgates, the checker verifies the paired
+regions, parent bindings and hinge markers. Other multi-body layouts
+remain outside these checks.
+
 The command reports triangle counts and handling modes. Invalid data and
 `INCOMPLETE` diagnostics produce a nonzero exit code. A successful check leaves
 driving behaviour, damage and registration in the shared game tables unverified.

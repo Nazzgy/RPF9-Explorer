@@ -397,6 +397,429 @@ fn single_body_deformation_requires_a_bound_chain_head() {
     check(&f.0, "testcar").unwrap();
 }
 
+fn solver_fixture(f: &Folder) -> Vec<u8> {
+    let image = model("testcar", true);
+    let mut v = image[16..16 + 4096].to_vec();
+    let grid = 4096;
+    let markers = grid + 336;
+    let root = 4800;
+    let points = 5168;
+    let cell = points + 8 * 16;
+    let hinge = cell + 48;
+    let map = 5408;
+    let packed = map + 208;
+    let joints = packed + 11 * 16;
+    let regions = joints + 32;
+    v.resize(regions + 16, 0);
+    let rig = |data: &mut [u8]| {
+        w(data, 256 + 200, 1);
+        ptr(data, 256 + 232, 3650);
+        set(data, 3650, b"skel\0");
+        w(data, 256 + 256, 0x12340001);
+        q(data, 3100 - 16, 4);
+        data[3008] = 4;
+        for (i, name) in ["chassis", "shell", "hinge", "panel"].iter().enumerate() {
+            let bone = 3100 + 80 * i;
+            ptr(data, bone + 48, 3456 + 16 * i);
+            set(data, 3456 + 16 * i, name.as_bytes());
+            w(data, bone + 28, joaat(name));
+            set(data, bone + 70, &[u16::MAX, 0, 0, 2][i].to_le_bytes());
+            data[bone + 72] = i as u8;
+        }
+    };
+    rig(&mut v);
+    for suffix in ["_hi", "_mid"] {
+        let mut other = model(&format!("testcar{suffix}"), true);
+        rig(&mut other[16..]);
+        f.put(&format!("{suffix}.zft"), &other);
+    }
+    ptr(&mut v, 160, grid);
+    w(&mut v, grid, 675);
+    w(&mut v, grid + 4, 4);
+    w(&mut v, grid + 8, 1);
+    w(&mut v, grid + 12, 1);
+    w(&mut v, grid + 20, 0x9876abcd);
+    let region_desc = markers + 320;
+    for (i, value) in [7u16, 3, 8, 0, 1, 0, 0, 65535, 0, 65535, 65535]
+        .into_iter()
+        .enumerate()
+    {
+        set(&mut v, region_desc + 2 * i, &value.to_le_bytes());
+    }
+    ptr(&mut v, 232, map);
+    w(&mut v, map, 1001);
+    w(&mut v, map + 4, 0x1234abcd);
+    for (field, to, count) in [
+        (grid + 32, markers, 4),
+        (grid + 48, region_desc, 1),
+        (grid + 64, markers + 192, 8),
+        (grid + 96, markers + 288, 1),
+        (grid + 240, root, 1),
+        (root, points, 8),
+        (root + 80, cell, 1),
+        (root + 128, hinge, 1),
+        (map + 16, packed, 11),
+        (map + 32, joints, 4),
+        (map + 48, regions, 1),
+    ] {
+        ptr(&mut v, field, to);
+        w(&mut v, field + 8, count * 65537);
+    }
+    let none = u16::MAX;
+    for (i, (pose, row)) in [
+        ([0, none, none, 0, none], [0, 0, 0, none]),
+        ([1, 0, 0, none, 0], [0, 0, none, 0]),
+        ([513, 0, 0, none, 0], [none, none, none, 0]),
+        ([512, 2, none, none, none], [none, none, none, 2]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (j, value) in pose.into_iter().enumerate() {
+            set(&mut v, markers + 48 * i + 2 * j, &value.to_le_bytes());
+        }
+        for (j, value) in row.into_iter().enumerate() {
+            set(&mut v, joints + 8 * i + 2 * j, &value.to_le_bytes());
+        }
+    }
+    set(&mut v, regions, &[0, 0, 255, 255, 1, 0, 0, 0]);
+    for (i, value) in [4, 1, 8, 1, 2, 10, u32::MAX, u32::MAX]
+        .into_iter()
+        .enumerate()
+    {
+        w(&mut v, packed + 4 * i, value);
+    }
+    for i in 0..8 {
+        for axis in 0..3 {
+            let value = ((i >> axis) & 1) as f32;
+            w(&mut v, points + 16 * i + 4 * axis, value.to_bits());
+            w(&mut v, markers + 192 + 12 * i + 4 * axis, value.to_bits());
+            w(&mut v, packed + 32 + 16 * i + 4 * axis, value.to_bits());
+        }
+        w(
+            &mut v,
+            packed + 32 + 16 * i + 12,
+            ((i & 1) as f32).to_bits(),
+        );
+        w(&mut v, points + 16 * i + 12, 1f32.to_bits());
+        v[markers + 288 + 2 * i] = i as u8;
+        v[packed + 160 + 2 * i] = i as u8;
+        v[cell + 2 * i] = i as u8;
+        if i < 6 {
+            v[hinge + 2 * i] = i as u8;
+        }
+    }
+    v[root + 251] = 1;
+    w(&mut v, root + 280, 8f32.to_bits());
+    w(&mut v, cell + 16, 1f32.to_bits());
+    v
+}
+
+#[test]
+fn single_body_render_map_matches_grid_and_other_lods() {
+    let f = package();
+    let v = solver_fixture(&f);
+    let map = 5408;
+    let packed = map + 208;
+    let joints = packed + 176;
+    let regions = joints + 32;
+    let image = rsc(v, model("testcar", true)[16 + 4096..].to_vec(), 0x1f62);
+    f.put(".zft", &image);
+    check(&f.0, "testcar").unwrap();
+    for field in [
+        232,
+        256 + 200,
+        256 + 232,
+        3650,
+        512,
+        512 + 2,
+        4096 + 336 + 48 + 4,  // shell owner
+        4096 + 336 + 320 + 8, // physics region cell count
+        map,
+        map + 4,
+        map + 6,
+        map + 24,
+        map + 42,
+        map + 56,
+        map + 207,
+        packed,
+        packed + 24,
+        packed + 32,
+        packed + 44,
+        packed + 160,
+        joints,
+        joints + 8,
+        joints + 16,
+        joints + 26,
+        joints + 30,
+        regions + 2,
+        regions + 4,
+        regions + 6,
+    ] {
+        let mut bad = image.clone();
+        bad[16 + field] ^= 1;
+        f.put(".zft", &bad);
+        let err = check(&f.0, "testcar").expect_err(&format!("map field {field}"));
+        assert!(
+            format!("{err:#}").contains("render map"),
+            "{field}: {err:#}"
+        );
+    }
+    f.put(".zft", &image);
+    for suffix in ["_hi.zft", "_mid.zft"] {
+        let original = fs::read(f.0.join(format!("testcar{suffix}"))).unwrap();
+        for field in [232, 256 + 200, 256 + 232, 3650, 512, 512 + 2] {
+            let mut bad = original.clone();
+            bad[16 + field] ^= 1;
+            f.put(suffix, &bad);
+            assert!(check(&f.0, "testcar").is_err());
+        }
+        let mut truncated = original.clone();
+        ptr(&mut truncated[16..], 256 + 232, 4094);
+        set(&mut truncated[16..], 4094, b"skel\0");
+        f.put(suffix, &truncated);
+        assert!(check(&f.0, "testcar").is_err());
+        f.put(suffix, &original);
+    }
+}
+
+// Same one-cell solver as solver_fixture. Each passive panel adds two
+// copies of its sheet, with global corners and anchors in the root cell.
+fn panel_fixture(f: &Folder, panels: usize) -> Vec<u8> {
+    let mut v = solver_fixture(f);
+    let count = 1 + 2 * panels;
+    // The bonnet has a dedicated mesh child. The boot uses its pivot directly.
+    let nb = 3 + panels;
+    let rig = |v: &mut [u8]| {
+        v[3008] = nb as u8;
+        for (i, name) in ["chassis", "shell", "bonnet", "bonnet_mesh", "boot"][..nb]
+            .iter()
+            .enumerate()
+        {
+            let at = 6000 + i * 80;
+            ptr(v, at + 48, 6500 + 16 * i);
+            set(v, 6500 + 16 * i, name.as_bytes());
+            w(v, at + 28, joaat(name));
+            set(v, at + 70, &[u16::MAX, 0, 0, 2, 0][i].to_le_bytes());
+            v[at + 72] = i as u8;
+        }
+        ptr(v, 2940, 6000);
+        q(v, 6000 - 16, nb as u64);
+    };
+    let physical = model("testcar", true)[16 + 4096..].to_vec();
+    for suffix in ["_hi", "_mid"] {
+        let image = fs::read(f.0.join(format!("testcar{suffix}.zft"))).unwrap();
+        let mut other = image[16..16 + 4096].to_vec();
+        other.resize(6608, 0);
+        rig(&mut other);
+        f.put(
+            &format!("{suffix}.zft"),
+            &rsc(other, physical.clone(), 0x1f62),
+        );
+    }
+    v.resize(10000, 0);
+    rig(&mut v);
+    let grid = 4096;
+    let map = 5408;
+    for (field, to, n) in [
+        (grid + 32, 6608, nb),
+        (grid + 48, 6912, count),
+        (grid + 64, 7040, 8 * count),
+        (grid + 80, 7520, count),
+        (grid + 96, 7536, count),
+        (grid + 112, 7696, 8 * (count - 1)),
+        (grid + 224, 9456, 1),
+        (grid + 296, 7952, count),
+        (map + 16, 8560, 2 + 9 * count),
+        (map + 32, 9360, nb),
+        (map + 48, 9408, count),
+    ] {
+        ptr(&mut v, field, to);
+        w(&mut v, field + 8, n as u32 * 65537);
+    }
+    for (i, value) in [nb, count, 1 + panels, panels].into_iter().enumerate() {
+        w(&mut v, grid + 4 + 4 * i, value as u32);
+    }
+    for (i, value) in [
+        nb,
+        count,
+        8 * count,
+        count,
+        2,
+        2 + 8 * count,
+        u32::MAX as usize,
+        u32::MAX as usize,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        w(&mut v, 8560 + 4 * i, value as u32);
+    }
+    let none = u16::MAX;
+    let row = |v: &mut [u8], at: usize, values: &[u16]| {
+        for (i, value) in values.iter().enumerate() {
+            set(v, at + 2 * i, &value.to_le_bytes());
+        }
+    };
+    for i in 0..count {
+        let k = i as u16;
+        let (flags, bone, pair) = if i == 0 {
+            (7, 0, none)
+        } else if i <= panels {
+            (40, 2 * k, k + panels as u16)
+        } else {
+            (49, 2 * (k - panels as u16), k - panels as u16)
+        };
+        row(
+            &mut v,
+            6912 + 22 * i,
+            &[
+                flags,
+                if i == 0 { 3 } else { 2 },
+                8,
+                8 * k,
+                1,
+                k,
+                bone,
+                if i == 0 { none } else { 0 },
+                if i == 0 { 0 } else { none },
+                none,
+                pair,
+            ],
+        );
+        row(&mut v, 9408 + 8 * i, &[(flags >> 3) & 1, pair, 1, k]);
+        if i != 0 {
+            row(&mut v, 7520 + 2 * i, &[none]);
+        }
+        for j in 0..8 {
+            let n = 8 * i + j;
+            v.copy_within(4624 + 12 * j..4624 + 12 * j + 12, 7040 + 12 * n);
+            v.copy_within(5648 + 16 * j..5648 + 16 * j + 16, 8592 + 16 * n);
+            v[7536 + 32 * i + 2 * j] = n as u8;
+            v[8592 + 128 * count + 16 * i + 2 * j] = n as u8;
+        }
+    }
+    v.copy_within(4432..4528, 6608);
+    v.copy_within(5792..5808, 9360);
+    for i in 1..=panels {
+        let pivot = 2 * i;
+        let m = (i + panels) as u16;
+        row(&mut v, 6608 + 48 * pivot, &[1031, 0, 0, i as u16, 0]);
+        row(&mut v, 9360 + 8 * pivot, &[m, m, i as u16, 0]);
+        if pivot + 1 == nb {
+            continue;
+        }
+        row(
+            &mut v,
+            6608 + 48 * (pivot + 1),
+            &[3, pivot as u16, m, none, m],
+        );
+        row(&mut v, 9360 + 8 * (pivot + 1), &[m, m, none, pivot as u16]);
+    }
+    rsc(v, physical, 0x1f62)
+}
+
+#[test]
+fn paired_hinges_use_the_root_solver_and_matching_render_cells() {
+    let f = package();
+    for panels in [1, 2] {
+        let base = panel_fixture(&f, panels);
+        f.put(".zft", &base);
+        check(&f.0, "testcar").unwrap();
+        for field in [
+            4096 + 8,
+            4096 + 12,
+            4096 + 16,
+            4096 + 56,
+            4096 + 58,
+            4096 + 120,
+            4096 + 232,
+            4096 + 304,
+            6912 + 22,
+            6912 + 42,
+            6912 + 34,
+            6616 + 96,
+            6608 + 144 + 4,
+            6608 + 144 + 8,
+            7040 + 96,
+            7520,
+            7522,
+            7536 + 32,
+            7696,
+            7698,
+            8564,
+            9360 + 16,
+            9360 + 26,
+            9408 + 8,
+            9408 + 10,
+            9408 + 14,
+            4800 + 8,
+        ] {
+            let mut bad = base.clone();
+            bad[16 + field] ^= 1;
+            f.put(".zft", &bad);
+            let error =
+                check(&f.0, "testcar").expect_err(&format!("panels={panels},field={field}"));
+            assert!(format!("{error:#}").contains("deformation"), "{error:#}");
+        }
+    }
+}
+
+#[test]
+fn single_body_solver_checks_hinges_and_record_bounds() {
+    let f = package();
+    let image = model("testcar", true);
+    let mut v = solver_fixture(&f);
+    let grid = 4096;
+    let root = 4800;
+    let points = 5168;
+    let cell = points + 8 * 16;
+    let hinge = cell + 48;
+    let inspect = |v: &[u8]| {
+        f.put(
+            ".zft",
+            &rsc(v.to_vec(), image[16 + 4096..].to_vec(), 0x1f62),
+        );
+        check(&f.0, "testcar")
+    };
+    inspect(&v).unwrap();
+    for (field, value, reason) in [
+        (root + 251, 0, "hinge flag"),
+        (root + 251, 2, "hinge flag"),
+        (grid + 248, 2, "root"),
+        (grid + 72, 7, "point"),
+        (grid + 104, 2, "cell"),
+        (root + 10, 7, "point"),
+        (root + 90, 2, "cell"),
+        (root + 138, 2, "hinge"),
+        (cell + 14, 8, "corner"),
+        (hinge + 10, 8, "hinge"),
+    ] {
+        let mut bad = v.clone();
+        bad[field] = value;
+        let err = inspect(&bad).expect_err(reason);
+        assert!(format!("{err:#}").contains(reason), "{field}: {err:#}");
+    }
+    for field in [points + 124, cell + 40, hinge + 36, root + 280] {
+        let mut bad = v.clone();
+        w(&mut bad, field, f32::NAN.to_bits());
+        assert!(inspect(&bad).is_err(), "non-finite field {field}");
+    }
+    for field in [grid + 240, root, root + 80, root + 128] {
+        let mut bad = v.clone();
+        ptr(&mut bad, field, v.len() - 16);
+        assert!(inspect(&bad).is_err(), "truncated array at {field}");
+    }
+    // Absent hinges require a clear flag. Multi-grid templates are out of scope.
+    v[root + 128..root + 144].fill(0);
+    assert!(inspect(&v).is_err());
+    v[root + 251] = 0;
+    inspect(&v).unwrap();
+    v[root + 251] = 1;
+    w(&mut v, grid + 56, 2 * 65537);
+    inspect(&v).unwrap();
+}
+
 #[test]
 fn mapped_bone_count_uses_metadata_bit_two() {
     let f = package();
