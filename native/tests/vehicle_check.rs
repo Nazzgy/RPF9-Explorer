@@ -62,6 +62,7 @@ fn model(stem: &str, fragment: bool) -> Vec<u8> {
         set(&mut v, 3700, stem.as_bytes());
         ptr(&mut v, d + 24, 2900);
         ptr(&mut v, 2940, 3100);
+        q(&mut v, 3100 - 16, 1);
         v[3008] = 1;
         ptr(&mut v, 3148, 3300);
         set(&mut v, 3300, b"chassis");
@@ -378,6 +379,8 @@ fn malformed_resources_are_errors() {
     };
     bad("_hi.zft", model("testcar_hi", true), 16 + 3700);
     bad(".zft", model("testcar", true), 16 + 3128);
+    bad(".zft", model("testcar", true), 16 + 3100 - 16 + 4);
+    bad(".zft", model("testcar", true), 16 + 3100 - 8);
     bad("_mid.zft", model("testcar_mid", true), 16 + 256 + 88 + 3);
     bad("_batchlod.zdr", model("testcar_batchlod", false), 16 + 3800);
     bad(

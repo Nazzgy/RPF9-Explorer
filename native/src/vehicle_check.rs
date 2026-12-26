@@ -120,6 +120,16 @@ fn wheels(data: &[u8], draw: usize) -> Result<Vec<(String, usize)>> {
     let n = short(data, sk + 108)?;
     ensure!((1..=4096).contains(&n), "Invalid bone count");
     let base = ptr(data, sk + 40)?;
+    // The release path reads this independently from the skeleton count.
+    ensure!(
+        base >= 16 && long(data, base - 16)? == n as u64,
+        "Invalid bone array allocation count"
+    );
+    ensure!(
+        long(data, base - 8)? == 0,
+        "Invalid bone array reserved field"
+    );
+    span(data, base, n * 80)?;
     let mut names = BTreeSet::new();
     let mut bones = Vec::new();
     for i in 0..n {
@@ -147,7 +157,23 @@ fn check_mounts(bones: &[(String, usize)], report: &mut Report) {
         .iter()
         .filter_map(|(name, parent)| bones.get(*parent).map(|p| (name.as_str(), p.0.as_str())))
         .collect();
-    for side in ["lf", "rf", "lr", "rr"] {
+    let sides = ["lf", "rf", "lr", "rr"];
+    // The basic four-wheel rig may omit the entire attachment set. Other
+    // axle arrangements do not follow this preset's shared rear suspension.
+    let extended = sides
+        .iter()
+        .all(|side| parents.contains_key(format!("wheel_{side}").as_str()))
+        && !parents.keys().any(|name| {
+            name.starts_with("wheel_lm")
+                || name.starts_with("wheel_rm")
+                || (name.starts_with("wheel_") && name.ends_with("_inr"))
+        })
+        && sides.iter().any(|side| {
+            ["spacer_sus", "spacer_wheel", "brakedisc"]
+                .iter()
+                .any(|part| parents.contains_key(format!("{part}_{side}").as_str()))
+        });
+    for side in sides {
         let camber = format!("camber_{side}");
         let turn = format!("wheel_turn_{side}");
         let mount = if side.ends_with('f') {
@@ -156,11 +182,34 @@ fn check_mounts(bones: &[(String, usize)], report: &mut Report) {
             camber.as_str()
         };
         let parent = |key: &str| parents.get(key).copied();
+        let spacer = format!("spacer_sus_{side}");
+        if extended {
+            let suspension = if side.ends_with('f') {
+                format!("suspension_{side}")
+            } else {
+                "suspension_r".to_owned()
+            };
+            for (child, expected) in [
+                (spacer.clone(), suspension),
+                (mount.to_owned(), spacer.clone()),
+                (format!("spacer_wheel_{side}"), camber.clone()),
+                (format!("brakedisc_{side}"), format!("hub_{side}")),
+            ] {
+                if parent(&child) != Some(expected.as_str()) {
+                    report.diagnostics.push(format!("INCOMPLETE: expected {child} under {expected} in the four-wheel authoring layout"));
+                }
+            }
+        }
+        let axle = if parent(mount) == Some(&spacer) && side.ends_with('r') {
+            parent(&spacer)
+        } else {
+            parent(mount)
+        };
         if parent(&format!("wheel_{side}")) != Some(&camber)
             || parent(&format!("hub_{side}")) != Some(&camber)
             || (side.ends_with('f') && parent(&camber) != Some(&turn))
-            || parent(mount).is_none()
-            || parent(&format!("wheel_{side}_drive")) != parent(mount)
+            || axle.is_none()
+            || parent(&format!("wheel_{side}_drive")) != axle
         {
             report.diagnostics.push(format!("INCOMPLETE: {side} wheel, hub and drive hierarchy differs from the four-wheel authoring layout"));
         }
@@ -620,4 +669,77 @@ pub fn check(folder: &Path, stem: &str) -> Result<Report> {
         inspect(&mut resource, stem, suffix, &mut report, &mut skeleton).with_context(|| file)?;
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn controls(extended: bool) -> Vec<(String, usize)> {
+        let mut bones = vec![("chassis".to_owned(), 65535)];
+        let mut add = |name: String, parent| {
+            bones.push((name, parent));
+            bones.len() - 1
+        };
+        let rear = add("suspension_r".into(), 0);
+        for side in ["lf", "rf", "lr", "rr"] {
+            let front = side.ends_with('f');
+            let axle = if front {
+                add(format!("suspension_{side}"), 0)
+            } else {
+                rear
+            };
+            let spacer = if extended {
+                add(format!("spacer_sus_{side}"), axle)
+            } else {
+                axle
+            };
+            let upright = if front {
+                add(format!("wheel_turn_{side}"), spacer)
+            } else {
+                spacer
+            };
+            let camber = add(format!("camber_{side}"), upright);
+            let hub = add(format!("hub_{side}"), camber);
+            add(format!("wheel_{side}"), camber);
+            add(
+                format!("wheel_{side}_drive"),
+                if front { spacer } else { axle },
+            );
+            if extended {
+                add(format!("spacer_wheel_{side}"), camber);
+                add(format!("brakedisc_{side}"), hub);
+            }
+        }
+        bones
+    }
+
+    #[test]
+    fn wheel_anchors_are_optional_as_a_set() {
+        let diagnostics = |bones: &[(String, usize)]| {
+            let mut report = Report::default();
+            check_mounts(bones, &mut report);
+            report.diagnostics
+        };
+        assert!(diagnostics(&controls(false)).is_empty());
+        let complete = controls(true);
+        assert!(diagnostics(&complete).is_empty());
+        let mut multi_axle = controls(false);
+        multi_axle.push(("wheel_lm1".to_owned(), 0));
+        multi_axle.push(("brakedisc_lf".to_owned(), 0));
+        assert!(diagnostics(&multi_axle).is_empty());
+        for key in [
+            "brakedisc_rr",
+            "spacer_wheel_lf",
+            "spacer_sus_rf",
+            "spacer_sus_lr",
+        ] {
+            let mut broken = complete.clone();
+            let i = broken.iter().position(|(name, _)| name == key).unwrap();
+            broken[i].1 = 0;
+            assert!(!diagnostics(&broken).is_empty(), "wrong parent of {key}");
+            broken[i].0 = "unrelated".to_owned();
+            assert!(!diagnostics(&broken).is_empty(), "missing {key}");
+        }
+    }
 }
