@@ -86,6 +86,22 @@ previewed. An unavailable link remains in the list. Unsupported files stay
 browsable. Resource reads are limited to 512 MiB and large meshes have
 additional geometry limits.
 
+## Check a loose pickup package
+
+The development branch includes a read-only command for the experimental
+four-wheel pickup layout. Run it from `native/` with the folder containing
+the nine resources and the vehicle ID.
+
+```powershell
+cargo run --release --locked --example check_vehicle -- "D:\Vehicles\addon" fordraptor
+```
+
+The checker reads three ZFTs, both batch ZDRs and the four ZMTs for appearance,
+handling, hull and interior bounds. It checks IDs, hierarchy, geometry slots,
+typed metadata and handling map entries. It reports missing files and incomplete
+bindings. A successful check does not validate driving behaviour or registration
+in the shared game tables. The command never opens or changes a game archive.
+
 ## Source and build
 
 The [Rust project](native/) contains the viewer and its tests. From the

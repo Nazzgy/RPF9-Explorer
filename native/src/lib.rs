@@ -8,5 +8,6 @@ pub mod names;
 pub mod picture;
 pub mod session;
 pub mod types;
+pub mod vehicle_check;
 pub mod viewport;
 pub mod worker;

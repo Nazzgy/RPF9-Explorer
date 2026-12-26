@@ -77,13 +77,15 @@ For example, Blender should flag a movable front door bound to the body and let 
 
 ## First shared workflow — a vehicle
 
-1. **Export in Blender.** With a compatible vehicle template and a prepared scene, choose a new output folder and run **Export Vehicle**. For the Raptor sample, the four levels of detail (LODs) produce these three files.
+1. **Export in Blender.** Release 0.13.1 requires a compatible vehicle template. The development build also offers **Build without a template** with an authored rig and collision shapes. One pickup spawned in an isolated test with separate registration data. The exporter does not register vehicles. Choose a new output folder and run **Export Vehicle**. For the Raptor sample, the four levels of detail (LODs) produce these three files.
 
    | File | LODs | Textures |
    | --- | --- | --- |
    | `fordraptor_hi.zft` | High | Embedded |
    | `fordraptor_mid.zft` | Mid and Low | Embedded |
    | `fordraptor.zft` | Base | Embedded |
+
+   With **Body deformation grid** enabled in the development build, Base owns the shared deformation cells. Keep all three files from the same export together even when only one level changed. Blender checks rest geometry and cell bindings. Explorer's development command `check_vehicle` inspects a complete loose pickup package with three ZFTs, two ZDRs and four ZMTs. It does not write archives or validate driving physics.
 
 2. **Choose the destination in Explorer.** Open the target RPF9 archive, navigate to the desired folder and drag the three files from the file manager into the file list. Blender can be closed.
 3. **Review the drop.** Explorer checks each file and shows which entries it would add or replace. An existing entry requires an explicit replacement choice. Show the affected paths and explain unsupported or invalid files before writing anything.
