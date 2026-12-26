@@ -132,8 +132,12 @@ fn wheels(data: &[u8], draw: usize) -> Result<Vec<(String, usize)>> {
     span(data, base, n * 80)?;
     let mut names = BTreeSet::new();
     let mut bones = Vec::new();
+    let mut mapped = 0;
     for i in 0..n {
         let row = base + 80 * i;
+        if short(data, row + 66)? & 0x0004 != 0 {
+            mapped += 1;
+        }
         let key = label(data, row + 48)?;
         let parent = short(data, row + 70)?;
         ensure!(
@@ -149,7 +153,109 @@ fn wheels(data: &[u8], draw: usize) -> Result<Vec<(String, usize)>> {
         );
         bones.push((key.to_owned(), parent));
     }
+    ensure!(
+        short(data, sk + 118)? == mapped,
+        "Invalid mapped bone count"
+    );
     Ok(bones)
+}
+
+fn physics(data: &[u8], bone_count: usize) -> Result<()> {
+    let ng = short(data, 52)?;
+    let nc = short(data, 54)?;
+    if ng == 0 && nc == 0 && long(data, 32)? == 0 && long(data, 40)? == 0 {
+        return Ok(());
+    }
+    ensure!(ng > 0 && nc >= ng, "Incomplete group or child array");
+    let groups = ptr(data, 32)?;
+    let children = ptr(data, 40)?;
+    // Both arrays own a 64-bit count, but only children have a padded header.
+    ensure!(
+        groups % 16 == 8 && long(data, groups - 8)? == ng as u64,
+        "Invalid group allocation header"
+    );
+    ensure!(
+        children >= 16
+            && children % 16 == 0
+            && long(data, children - 16)? == nc as u64
+            && long(data, children - 8)? == 0,
+        "Invalid child allocation header"
+    );
+    span(data, groups, ng * 112)?;
+    span(data, children, nc * 80)?;
+    ensure!(
+        groups + ng * 112 <= children - 16 || children + nc * 80 <= groups - 8,
+        "Group and child allocations overlap"
+    );
+    // In authored fragments each group owns one consecutive run of children.
+    let mut cursor = 0;
+    for i in 0..ng {
+        let group = groups + 112 * i;
+        let start = short(data, group + 26)?;
+        let end = short(data, group + 28)?;
+        ensure!(
+            short(data, group + 16)? < bone_count,
+            "Invalid bone in group {i}"
+        );
+        ensure!(
+            start == cursor && start < end && end <= nc,
+            "Invalid child range for group {i}"
+        );
+        for j in start..end {
+            let child = children + 80 * j;
+            ensure!(
+                short(data, child + 72)? == i && short(data, child + 74)? == j,
+                "Invalid binding for child {j} in group {i}"
+            );
+        }
+        cursor = end;
+    }
+    ensure!(cursor == nc, "Unassigned children");
+    Ok(())
+}
+
+fn deformation(data: &[u8], bones: &[(String, usize)]) -> Result<()> {
+    if long(data, 160)? == 0 {
+        return Ok(());
+    }
+    let grid = ptr(data, 160)?;
+    // Only the authored single-body layout uses this inheritance rule.
+    if word(data, grid)? != 675 || short(data, grid + 56)? != 1 {
+        return Ok(());
+    }
+    ensure!(
+        short(data, grid + 40)? == bones.len(),
+        "Deformation marker count differs from skeleton"
+    );
+    let markers = ptr(data, grid + 32)?;
+    span(data, markers, 48 * bones.len())?;
+    let cells = short(data, grid + 104)?;
+    ensure!(cells > 0, "Empty deformation grid");
+    span(data, ptr(data, grid + 96)?, 32 * cells)?;
+    // wheels() guarantees parent-before-child order. A marked parent has
+    // already been checked back to the first marked joint in its chain.
+    for (i, (name, parent)) in bones.iter().enumerate() {
+        let at = markers + 48 * i;
+        let flags = short(data, at)?;
+        let cell = short(data, at + 8)?;
+        ensure!(
+            short(data, at + 2)? == *parent,
+            "Wrong marker parent for {name}"
+        );
+        let inherits =
+            flags & 0x200 != 0 && *parent < i && short(data, markers + 48 * parent)? & 0x200 != 0;
+        if flags & 0x200 != 0 && !inherits {
+            ensure!(
+                flags & 1 != 0 && cell < cells,
+                "Missing deformation cell at chain head {name}"
+            );
+        }
+        ensure!(
+            cell < cells || (cell == 0xffff && flags & 1 == 0),
+            "Invalid deformation cell for {name}"
+        );
+    }
+    Ok(())
 }
 
 fn check_mounts(bones: &[(String, usize)], report: &mut Report) {
@@ -580,6 +686,10 @@ fn inspect(
             "Wrong ZFT fragment, archetype or drawable ID"
         );
         let bones = wheels(data, draw)?;
+        physics(data, bones.len()).context("Invalid fragment physics")?;
+        if part.is_empty() {
+            deformation(data, &bones).context("Invalid Base deformation")?;
+        }
         if let Some(other) = skeleton {
             ensure!(
                 other == &bones,

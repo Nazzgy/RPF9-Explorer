@@ -1,7 +1,7 @@
-# RPF9 Explorer for Windows · Rust v0.2.1
+# RPF9 Explorer for Windows · Rust v0.3.0
 
 This directory contains the Rust source for the [read-only viewer](../README.md).
-The [portable Windows x64 EXE](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.1/RPF9-Explorer-v0.2.1-win-x64.exe)
+The [portable Windows x64 EXE](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.3.0/RPF9-Explorer-v0.3.0-win-x64.exe)
 includes the name dictionary. Python, Blender and the Blender Tools VI
 checkout are unnecessary for this build.
 
@@ -16,7 +16,7 @@ and a Windows SDK. The [toolchain file](rust-toolchain.toml) selects Rust
 1.98.1. Use a graphics driver with desktop OpenGL 3.3 support.
 
 For the same name coverage as the portable release, download
-[`vocabulary.txt` from v0.2.1](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.1/vocabulary.txt)
+[`vocabulary.txt` from v0.3.0](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.3.0/vocabulary.txt)
 to a folder outside the repository. Set the path **before building**. This
 example assumes the file is in Downloads.
 
@@ -45,13 +45,20 @@ Run the offline suite with `cargo test --release --locked`. The optional tests
 use a compatible local installation, including the stock Picador and the
 vehicle texture dictionary. Some expected counts are specific to build
 1.0.2.1. The Windows rendering test requires OpenGL even when no window is
-visible.
+visible. The tandem axle test also needs a locally decoded Biff ZFT virtual
+block. To run without that fixture, append `--skip tandem_export_mounts` to
+the test command and omit the variable for that file.
 
 ```powershell
 $env:RPF9_GAME = (Resolve-Path -LiteralPath (Read-Host 'Game folder')).Path
 $env:RPF9_TEST_GAME = $env:RPF9_GAME
+$env:RPF9_BIFF_VIRTUAL = (Resolve-Path -LiteralPath (Read-Host 'Biff virtual block')).Path
 cargo test --release --locked -- --include-ignored
 ```
+
+For authoring checks, the [loose pickup example](../README.md#check-a-loose-pickup-package)
+reads a folder containing a complete nine-file package. Its synthetic tests run
+in the offline suite without a local installation.
 
 To check the executable independently, build it with the vocabulary, copy
 the EXE to an empty folder outside the repository and run it from there.
@@ -82,7 +89,7 @@ cargo build --release --locked
 ```
 
 Verify that the EXE contains no local paths and run the standalone check above
-with the exact executable to upload. For the v0.2.1 dictionary, the report
+with the exact executable to upload. For the v0.3.0 dictionary, the report
 should show `names=1008789` with the EXE alone in its folder.
 
 See the [acceptance checks](SPEC.md) and [component notices](NOTICES.md).

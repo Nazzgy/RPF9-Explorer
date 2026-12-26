@@ -328,6 +328,146 @@ fn report_and_empty_modes() -> anyhow::Result<()> {
     Ok(())
 }
 #[test]
+fn single_body_deformation_requires_a_bound_chain_head() {
+    let f = package();
+    let grid = 4608;
+    let markers = grid + 0x150;
+    let mut base = Vec::new();
+    for suffix in ["_hi", "_mid", ""] {
+        let image = model(&format!("testcar{suffix}"), true);
+        let mut v = image[16..16 + 4096].to_vec();
+        v.resize(5184, 0);
+        ptr(&mut v, 2940, 4112);
+        q(&mut v, 4096, 3);
+        v[3008] = 3;
+        for (i, name) in ["chassis", "hinge", "panel"].iter().enumerate() {
+            let bone = 4112 + 80 * i;
+            ptr(&mut v, bone + 48, 4400 + 16 * i);
+            set(&mut v, 4400 + 16 * i, name.as_bytes());
+            w(&mut v, bone + 28, joaat(name));
+            set(&mut v, bone + 70, &(i as u16).wrapping_sub(1).to_le_bytes());
+            v[bone + 72] = i as u8;
+        }
+        if suffix.is_empty() {
+            ptr(&mut v, 160, grid);
+            w(&mut v, grid, 675);
+            w(&mut v, grid + 4, 3);
+            ptr(&mut v, grid + 32, markers);
+            w(&mut v, grid + 40, 3 * 65537);
+            w(&mut v, grid + 56, 65537);
+            ptr(&mut v, grid + 96, markers + 3 * 48);
+            w(&mut v, grid + 104, 2 * 65537);
+            // Unmarked chassis, bound hinge, panel inheriting the hinge's cell.
+            for (i, (flags, parent, cell)) in
+                [(0u16, u16::MAX, u16::MAX), (513, 0, 1), (512, 1, u16::MAX)]
+                    .into_iter()
+                    .enumerate()
+            {
+                let at = markers + i * 48;
+                set(&mut v, at, &flags.to_le_bytes());
+                set(&mut v, at + 2, &parent.to_le_bytes());
+                set(&mut v, at + 8, &cell.to_le_bytes());
+            }
+        }
+        let output = rsc(v, image[16 + 4096..].to_vec(), 0x1f62);
+        f.put(&format!("{suffix}.zft"), &output);
+        if suffix.is_empty() {
+            base = output;
+        }
+    }
+    check(&f.0, "testcar").unwrap();
+    for (field, value) in [
+        (markers + 48, 512u16), // no binding at the head
+        (markers + 48 + 8, u16::MAX),
+        (markers + 48 + 8, 2),
+        (markers + 96 + 8, 2),
+        (markers + 96 + 2, 0),
+        (grid + 40, 2),
+    ] {
+        let mut bad = base.clone();
+        set(&mut bad, 16 + field, &value.to_le_bytes());
+        f.put(".zft", &bad);
+        let error = check(&f.0, "testcar").expect_err(&format!("field {field}"));
+        assert!(format!("{error:#}").contains("deformation"), "{error:#}");
+    }
+    // Multi-grid vehicles have separate binding rules.
+    set(&mut base, 16 + markers + 48, &512u16.to_le_bytes());
+    w(&mut base, 16 + grid + 56, 2 * 65537);
+    f.put(".zft", &base);
+    check(&f.0, "testcar").unwrap();
+}
+
+#[test]
+fn mapped_bone_count_uses_metadata_bit_two() {
+    let f = package();
+    for (metadata, expected) in [(3u8, 0), (7, 1), (0x14, 1), (0x10, 0)] {
+        let mut image = model("testcar", true);
+        image[16 + 3100 + 66] = metadata;
+        image[16 + 2900 + 118] = expected;
+        f.put(".zft", &image);
+        check(&f.0, "testcar").unwrap();
+        image[16 + 2900 + 118] ^= 1;
+        f.put(".zft", &image);
+        let error = check(&f.0, "testcar").unwrap_err();
+        assert!(format!("{error:#}").contains("mapped bone count"));
+    }
+}
+
+#[test]
+fn validate_physics_allocations_and_child_owners() {
+    let f = package();
+    let mut image = model("testcar", true);
+    let v = &mut image[16..];
+    let groups = 3336;
+    let children = 3904;
+    ptr(v, 32, groups);
+    ptr(v, 40, children);
+    v[52] = 1;
+    v[54] = 2;
+    q(v, groups - 8, 1);
+    q(v, children - 16, 2);
+    set(v, groups + 28, &[2, 0, 2, 0, 2, 0]);
+    v[children + 80 + 74] = 1;
+    f.put(".zft", &image);
+    check(&f.0, "testcar").unwrap();
+
+    for offset in [
+        32,
+        40,
+        52,
+        54,
+        groups - 8,
+        groups - 1,
+        children - 16,
+        children - 8,
+        groups + 16,
+        groups + 26,
+        groups + 28,
+        children + 72,
+        children + 80 + 74,
+    ] {
+        let mut bad = image.clone();
+        bad[16 + offset] ^= 1;
+        f.put(".zft", &bad);
+        let error = check(&f.0, "testcar").expect_err(&format!("field {offset}"));
+        assert!(
+            format!("{error:#}").contains("physics"),
+            "{offset}: {error:#}"
+        );
+    }
+
+    // Virtual addresses may not spill into the physical page.
+    for (field, base, size, count) in [(32, 4072, 8, 1), (40, 4080, 16, 2)] {
+        let mut bad = image.clone();
+        ptr(&mut bad[16..], field, base);
+        q(&mut bad[16..], base - size, count);
+        f.put(".zft", &bad);
+        let error = check(&f.0, "testcar").unwrap_err();
+        assert!(format!("{error:#}").contains("Truncated resource"));
+    }
+}
+
+#[test]
 fn joint_header_cannot_alias_rotation_limits() {
     let f = package();
     let mut image = model("testcar", true);

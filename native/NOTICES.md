@@ -1,4 +1,4 @@
-# RPF9 Explorer v0.2.1 component notices
+# RPF9 Explorer v0.3.0 component notices
 
 These notes describe the sources and direct dependencies of the Windows build.
 The [manifest](Cargo.toml) lists the selected features and the
@@ -27,7 +27,7 @@ The [manifest](Cargo.toml) lists the selected features and the
 
 ## Optional name dictionary
 
-The [v0.2.1 vocabulary](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.1/vocabulary.txt)
+The [v0.3.0 vocabulary](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.3.0/vocabulary.txt)
 matches the [OpenRage name list](https://github.com/ragetools/openrage/blob/5f5c0d5dd4e38c6938434a289377b9694ededafc/assets/gta6_names/vocabulary.txt).
 See the [OpenRage MIT notice](licenses/OpenRage-MIT.txt) and the
 [upstream third-party credits](https://github.com/ragetools/openrage/blob/5f5c0d5dd4e38c6938434a289377b9694ededafc/LICENSE-third-party.md).

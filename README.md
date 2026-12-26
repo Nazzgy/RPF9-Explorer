@@ -3,7 +3,7 @@
 Browse GTA VI RPF9 archives on Windows, rotate 3D models and open their linked
 textures without launching the game or extracting files to disk.
 
-**[Download the portable Rust EXE for Windows x64](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.2.1/RPF9-Explorer-v0.2.1-win-x64.exe)** · [v0.2.1 release notes](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.2.1)
+**[Download the portable Rust EXE for Windows x64](https://github.com/Nazzgy/RPF9-Explorer/releases/download/v0.3.0/RPF9-Explorer-v0.3.0-win-x64.exe)** · [v0.3.0 release notes](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.3.0)
 
 **Download only the EXE to run the viewer.** It contains the full
 `vocabulary.txt` dictionary with 1,008,789 name candidates. The separate
@@ -13,10 +13,13 @@ You need a compatible GTA VI installation and OpenGL 3.3 for 3D previews.
 
 ![RPF9 Explorer showing the Picador 3D model and its linked textures inside a nested vehicle archive](docs/screenshots/model-preview.png)
 
-## What changed in 0.2.1
+## What changed in 0.3.0
 
-Vehicle previews now recognise numbered middle axles, inner wheels on dual-tyre
-assemblies and narrow bicycle tyres. See the [changelog](CHANGELOG.md).
+The Rust source includes a [loose pickup checker](#check-a-loose-pickup-package)
+for authors preparing a vehicle before registration. It checks all four levels
+of detail and flags inconsistent wheel attachments, collision groups and body
+deformation bindings. The portable viewer retains its read-only workflow.
+See the [changelog](CHANGELOG.md).
 
 ## Known limitations
 
@@ -39,7 +42,7 @@ remain planned. Dropping an archive or folder into the current viewer opens it f
 
 ## Open files
 
-Run `RPF9-Explorer-v0.2.1-win-x64.exe` directly. The Rust viewer runs without
+Run `RPF9-Explorer-v0.3.0-win-x64.exe` directly. The Rust viewer runs without
 Python, Blender or a separate Blender Tools VI checkout.
 
 * Choose **Open game folder** (Ctrl+Shift+O) and select the directory containing
@@ -88,19 +91,26 @@ additional geometry limits.
 
 ## Check a loose pickup package
 
-The development branch includes a read-only command for the experimental
-four-wheel pickup layout. Run it from `native/` with the folder containing
-the nine resources and the vehicle ID.
+The `check_vehicle` Cargo example checks the experimental four-wheel pickup
+layout. It requires the [Rust build tools](native/README.md#build-and-run)
+and a source checkout. The portable viewer has no command or menu for this check.
+Run it from `native/` with the folder containing all nine resources and the
+vehicle ID.
 
 ```powershell
 cargo run --release --locked --example check_vehicle -- "D:\Vehicles\addon" fordraptor
 ```
 
-The checker reads three ZFTs, both batch ZDRs and the four ZMTs for appearance,
-handling, hull and interior bounds. It checks IDs, hierarchy, geometry slots,
-typed metadata and handling map entries. It reports missing files and incomplete
-bindings. A successful check does not validate driving behaviour or registration
-in the shared game tables. The command never opens or changes a game archive.
+Blender's three ZFTs cover High, Mid, Low and Base. The checker also requires
+two batch ZDRs and four ZMTs for appearance, handling, hull and interior bounds.
+It checks IDs, geometry slots, texture ownership, skeletons, physics arrays
+and handling entries. For the supported single-body deformation grid it
+checks the parent chain and the first joint's cell binding.
+
+The command reports triangle counts and handling modes. Invalid data and
+`INCOMPLETE` diagnostics produce a nonzero exit code. A successful check leaves
+driving behaviour, damage and registration in the shared game tables unverified.
+The command never opens or changes a game archive.
 
 ## Source and build
 

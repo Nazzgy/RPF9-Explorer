@@ -9,8 +9,8 @@
 
 | Release | Available now | Still to verify or implement |
 | --- | --- | --- |
-| Blender Tools VI 0.13.1 | Editable vehicle rigs from 29 reference layouts and experimental vehicle export to three ZFT files with embedded textures and offline readback checks | In-game behaviour and support for more asset types |
-| RPF9 Explorer 0.2.1 | Standalone Rust viewer with read-only RPF9 browsing, model previews and texture inspection. Dropping an archive or a game folder opens it. | Dropping assets **into** an archive, previewing the exported set with its embedded textures, adding or replacing entries and saving changes |
+| Blender Tools VI 0.14.0 | Editable rigs, steering and wheel travel preview, and experimental export to three ZFT files with embedded textures, with or without a template | In-game behaviour and support for more asset types |
+| RPF9 Explorer 0.3.0 | Standalone Rust viewer with read-only RPF9 browsing, model previews and texture inspection. The source build includes a command to inspect loose pickup files. | Dropping assets **into** an archive, previewing the exported set with its embedded textures, adding or replacing entries and saving changes |
 
 The rest of this document describes the intended workflow. Each repository's README lists its current release capabilities.
 
@@ -25,13 +25,13 @@ Work proceeds in this order across both repositories.
 
 ### Vehicle skeleton audit
 
-**Phase 2 · First audit complete.** The [vehicle rig guide](https://github.com/Nazzgy/Blender-Tools-VI/blob/v0.13.1/docs/wiki/Vehicle-rig-generator.md) covers 327 models in build 1.0.2.1. Repeat the checks below for other builds and before adding layouts. In-game joint behaviour still needs testing.
+**Phase 2 · First audit complete.** The [vehicle rig guide](https://github.com/Nazzgy/Blender-Tools-VI/blob/v0.14.0/docs/wiki/Vehicle-rig-generator.md) covers 327 models in build 1.0.2.1. Repeat the checks below for other builds and before adding layouts. In-game joint behaviour still needs testing.
 
 1. **Inventory every vehicle.** Record the build, vehicle type, model, source archive and available ZFTs. Compare the skeleton and part bindings across all available LODs. List missing or unreadable files separately so gaps in coverage stay visible.
 2. **Compare rigs by vehicle type.** Record exact bone names and IDs, parent relationships, rest positions, local axes, pivots, joint limits and mesh and collision assignments. Check variations such as axle count, door and seat layout, steering side, bonnet and tailgate. Document recurring patterns, optional bones and exceptions with example models.
 3. **Test the findings.** For representative vehicles and exceptions, compare Blender poses and exported ZFT readback with the original data. Check wheel centres, steering and panel hinges. Record in-game results separately. Matching names alone cannot confirm correct movement.
 
-**Configurable rig generator · 29 layouts in 0.13.1.** Extend **New Vehicle Rig** only for vehicle types whose naming, hierarchy and joint behaviour the audit confirms. Let authors select a verified vehicle type and supported options such as axles, doors, seats, steering side, bonnet and boot. Generate an editable armature with the verified names and parents, then let authors align pivots to their mesh. For layouts with conflicting or incomplete evidence, keep manual rigging available and document the differences before adding a preset.
+**Configurable rig generator · 29 layouts in 0.14.0.** Extend **New Vehicle Rig** only for vehicle types whose naming, hierarchy and joint behaviour the audit confirms. Let authors select a verified vehicle type and supported options such as axles, doors, seats, steering side, bonnet and boot. Generate an editable armature with the verified names and parents, then let authors align pivots to their mesh. For layouts with conflicting or incomplete evidence, keep manual rigging available and document the differences before adding a preset.
 
 ## Model Validator
 
@@ -77,7 +77,7 @@ For example, Blender should flag a movable front door bound to the body and let 
 
 ## First shared workflow — a vehicle
 
-1. **Export in Blender.** Release 0.13.1 requires a compatible vehicle template. The development build also offers **Build without a template** with an authored rig and collision shapes. One pickup spawned in an isolated test with separate registration data. The exporter does not register vehicles. Choose a new output folder and run **Export Vehicle**. For the Raptor sample, the four levels of detail (LODs) produce these three files.
+1. **Export in Blender.** Choose a compatible template or **Build without a template** with an authored rig and collision shapes. One pickup spawned in an isolated test with separate registration data. The exporter does not register vehicles. Choose a new output folder and run **Export Vehicle**. For the Raptor sample, the four levels of detail (LODs) produce these three files.
 
    | File | LODs | Textures |
    | --- | --- | --- |
@@ -85,7 +85,7 @@ For example, Blender should flag a movable front door bound to the body and let 
    | `fordraptor_mid.zft` | Mid and Low | Embedded |
    | `fordraptor.zft` | Base | Embedded |
 
-   With **Body deformation grid** enabled in the development build, Base owns the shared deformation cells. Keep all three files from the same export together even when only one level changed. Blender checks rest geometry and cell bindings. Explorer's development command `check_vehicle` inspects a complete loose pickup package with three ZFTs, two ZDRs and four ZMTs. It does not write archives or validate driving physics.
+   With **Body deformation grid** enabled, Base owns the shared deformation cells. Keep all three files from the same export together even when only one level changed. Blender checks rest geometry and cell bindings. Explorer's source example `check_vehicle` inspects a complete loose pickup package with three ZFTs, two ZDRs and four ZMTs. It does not write archives or validate driving physics.
 
 2. **Choose the destination in Explorer.** Open the target RPF9 archive, navigate to the desired folder and drag the three files from the file manager into the file list. Blender can be closed.
 3. **Review the drop.** Explorer checks each file and shows which entries it would add or replace. An existing entry requires an explicit replacement choice. Show the affected paths and explain unsupported or invalid files before writing anything.

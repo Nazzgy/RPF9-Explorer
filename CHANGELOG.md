@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.3.0) · 2026-12-26
+
+- Add a [read-only Cargo example](README.md#check-a-loose-pickup-package) for checking a nine-file pickup package before registration. It reports triangle counts for four vehicle levels, both distant models and the number of handling modes.
+- Check resource identifiers, embedded texture references, joint limits, skeleton agreement and wheel attachments. Reject incompatible allocation headers and mismatched mapped bone counts.
+- Validate collision group ranges and child ownership. Detect missing cell bindings at the start of a deformation chain in the supported single-body layout.
+- Exercise the checker with synthetic malformed resources, including corrupt counts, shared texture handles and invalid joint bindings.
+
+The portable Windows viewer retains its read-only archive browser. The checker runs from source. It cannot verify registration, driving physics or in-game stability.
+
 ## [0.2.1](https://github.com/Nazzgy/RPF9-Explorer/releases/tag/v0.2.1) · 2026-12-22
 
 - Show numbered middle axles and inner wheels on dual-tyre vehicles. Ignore steering and drive helpers when placing wheels.
