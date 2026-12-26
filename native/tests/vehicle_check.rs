@@ -1020,6 +1020,147 @@ fn shatter_runs_are_bounded_by_each_row() {
     assert!(inspect(0, 1, &[0, 0, 0, 0, 1, 255]).is_err());
 }
 
+// A closed cuboid made of six split quads. Build edge links by matching
+// reversed oriented edges, independently from the exporter's chosen indexing.
+fn triangle_pane() -> Vec<u8> {
+    let source = pane_fixture(1, 1, &[]);
+    let mut v = source[16..source.len() - 512].to_vec();
+    v.resize(6400, 0);
+    let b = 5360;
+    ptr(&mut v, 3904 + 48, b);
+    v[b + 16] = 4;
+    v[b + 17] = 0x43;
+    for (field, pos) in [
+        (120, 5680),
+        (136, 5776),
+        (176, 5728),
+        (192, 5968),
+        (200, 6000),
+        (240, 6096),
+        (264, 6112),
+        (280, 6160),
+    ] {
+        ptr(&mut v, b + field, pos);
+    }
+    for field in [132, 208] {
+        w(&mut v, b + field, 8);
+    }
+    w(&mut v, b + 212, 12);
+    v[b + 288] = 1;
+    w(&mut v, 6096, 0x8400364f);
+    w(&mut v, 6112 + 16, 8);
+    w(&mut v, 6112 + 20, 8);
+    ptr(&mut v, 6112 + 24, 6144);
+    for i in 0..8 {
+        for k in 0..3 {
+            let sign: i16 = if i & (1 << k) == 0 { -1 } else { 1 };
+            set(&mut v, 5680 + 6 * i + 2 * k, &(sign * 980).to_le_bytes());
+            set(&mut v, 5728 + 6 * i + 2 * k, &(sign * 1000).to_le_bytes());
+        }
+        w(&mut v, 5968 + 4 * i, 1);
+        ptr(&mut v, 6000 + 8 * i, 6064 + 4 * i);
+        w(&mut v, 6064 + 4 * i, i as u32);
+    }
+    let mut edges = std::collections::BTreeMap::new();
+    for (face, [a, b, c, d]) in [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (split, tri) in [[a, b, c], [a, c, d]].into_iter().enumerate() {
+            let i = 2 * face + split;
+            let at = 5776 + 16 * i;
+            for k in 0..3 {
+                let (from, to) = (tri[k], tri[(k + 1) % 3]);
+                v[at + 4 + 2 * k] = from as u8;
+                v[6144 + 2 * from] = i as u8;
+                edges.insert((from, to), (i, at + 10 + 2 * k));
+            }
+        }
+    }
+    for (&(a, b), &(_, pos)) in &edges {
+        v[pos] = edges[&(b, a)].0 as u8;
+    }
+    rsc(v, source[source.len() - 512..].to_vec(), 0x1f62)
+}
+
+#[test]
+fn triangle_glass_uses_face_materials_and_reciprocal_edges() {
+    let f = package();
+    let inspect = |image: &[u8]| {
+        f.put(".zft", image);
+        check(&f.0, "testcar")
+    };
+    let img = triangle_pane();
+    let report = inspect(&img).unwrap();
+    let materials = &report.collision_materials["testcar.zft"];
+    assert_eq!(materials.triangles, [(0x8400364f, 12)].into());
+    assert!(materials.boxes.is_empty() && materials.discs.is_empty());
+    let mut no_aux = img.clone();
+    q(&mut no_aux, 16 + 5360 + 264, 0);
+    inspect(&no_aux).unwrap();
+    // A native sheet may use a different vertex count, face count or
+    // flags. Do not interpret its material or adjacency as a closed cuboid.
+    for (field, value) in [(17, 1), (208, 4), (212, 2)] {
+        let mut sheet = img.clone();
+        sheet[16 + 5360 + field] = value;
+        sheet[16 + 5776 + 10] = 255;
+        assert!(inspect(&sheet).unwrap().collision_materials.is_empty());
+    }
+    for (field, value) in [
+        (5360 + 132, 7),
+        (5776 + 3, 1),
+        (5776 + 4, 8),
+        (5776 + 6, 0),
+        (5776 + 10, 12),
+        (5776 + 10, 0),
+        (5776 + 10, 11),
+        (5968, 9),
+        (6064, 8),
+        (6112 + 16, 7),
+        (6144, 12),
+        (6160, 1),
+        (5360 + 288, 0),
+        (6096 + 3, 0),
+        (6096, 0),
+    ] {
+        let mut bad = img.clone();
+        bad[16 + field] = value;
+        assert!(inspect(&bad).is_err(), "field {field}");
+    }
+    for field in [
+        5360 + 120,
+        5360 + 136,
+        5360 + 176,
+        5360 + 192,
+        5360 + 200,
+        5360 + 240,
+        5360 + 264,
+        5360 + 280,
+        6000,
+        6112 + 24,
+    ] {
+        let mut bad = img.clone();
+        ptr(&mut bad[16..], field, 6399);
+        assert!(inspect(&bad).is_err(), "pointer {field}");
+    }
+    let mut mixed = img.clone();
+    q(&mut mixed, 16 + 240, 0);
+    mixed[16 + 5360 + 288] = 2;
+    w(&mut mixed, 16 + 6104, 0x3056);
+    mixed[16 + 6160] = 1;
+    assert_eq!(
+        inspect(&mixed).unwrap().collision_materials["testcar.zft"].triangles,
+        [(0x8400364f, 11), (0x3056, 1)].into()
+    );
+}
+
 #[test]
 fn collision_materials_are_counted_per_fragment_and_primitive() {
     let f = package();

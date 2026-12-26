@@ -31,6 +31,13 @@ fn main() -> Result<()> {
             }
             println!();
         }
+        if !materials.triangles.is_empty() {
+            print!("Collision materials  {file}  triangles");
+            for (word, count) in &materials.triangles {
+                print!("  0x{word:08X} × {count}");
+            }
+            println!();
+        }
     }
     for message in &report.diagnostics {
         println!("{message}");

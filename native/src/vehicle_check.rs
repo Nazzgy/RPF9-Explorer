@@ -13,11 +13,13 @@ use std::{
 };
 use vicerpf_core::hash::{joaat, name64};
 
-/// Raw material IDs and child counts for the two supported collision primitives.
+/// Raw material IDs and counts per collision shape or triangle.
 #[derive(Debug, Default)]
 pub struct CollisionMaterials {
     pub boxes: BTreeMap<u16, usize>,
     pub discs: BTreeMap<u16, usize>,
+    /// Face counts by material word, including the upper flag bits.
+    pub triangles: BTreeMap<u32, usize>,
     /// Glass primitives whose material word has its high bit clear.
     pub unflagged_windows: Vec<usize>,
 }
@@ -173,6 +175,100 @@ fn wheels(data: &[u8], draw: usize) -> Result<Vec<(String, usize)>> {
     Ok(bones)
 }
 
+// Other geometry bounds (including open sheets) have different topology.
+// Restrict these checks to the writer's eight-vertex closed mesh layout.
+fn is_cuboid(data: &[u8], bound: usize) -> Result<bool> {
+    Ok(short(data, bound + 16)? == 0x4304
+        && word(data, bound + 208)? == 8
+        && word(data, bound + 212)? == 12)
+}
+
+fn face_materials(data: &[u8], bound: usize) -> Result<[u32; 12]> {
+    let count = span(data, bound + 288, 1)?[0] as usize;
+    let materials = span(data, ptr(data, bound + 240)?, 8 * count)?;
+    let slots = span(data, ptr(data, bound + 280)?, 12)?;
+    let mut result = [0; 12];
+    for (i, &slot) in slots.iter().enumerate() {
+        ensure!(
+            (slot as usize) < count,
+            "Invalid triangle material slot on face {i}"
+        );
+        result[i] = word(materials, 8 * slot as usize)?;
+    }
+    Ok(result)
+}
+
+fn cuboid(data: &[u8], bound: usize) -> Result<()> {
+    ensure!(word(data, bound + 132)? == 8, "Invalid inner vertex count");
+    for offset in [120, 176] {
+        span(data, ptr(data, bound + offset)?, 8 * 6)?;
+    }
+    let counts = span(data, ptr(data, bound + 192)?, 32)?;
+    let lists = ptr(data, bound + 200)?;
+    span(data, lists, 64)?;
+    let mut covered = 0u8;
+    for octant in 0..8 {
+        let n = word(counts, octant * 4)? as usize;
+        ensure!((1..=8).contains(&n), "Invalid octant size");
+        let ids = span(data, ptr(data, lists + octant * 8)?, n * 4)?;
+        let mut seen = 0u8;
+        for i in 0..n {
+            let id = word(ids, 4 * i)?;
+            ensure!(id < 8 && seen & (1 << id) == 0, "Invalid octant vertex");
+            seen |= 1 << id;
+        }
+        covered |= seen;
+    }
+    ensure!(covered == 255, "Incomplete octant vertex coverage");
+
+    let faces = span(data, ptr(data, bound + 136)?, 12 * 16)?;
+    let mut edges = [[None; 8]; 8];
+    let mut last = [usize::MAX; 8];
+    for (i, face) in faces.chunks_exact(16).enumerate() {
+        ensure!(face[3] == 0, "Invalid polygon type on face {i}");
+        for edge in 0..3 {
+            let a = short(face, 4 + 2 * edge)?;
+            let b = short(face, 4 + 2 * ((edge + 1) % 3))?;
+            let other = short(face, 10 + 2 * edge)?;
+            ensure!(
+                a < 8 && b < 8 && a != b && other < 12 && other != i,
+                "Invalid edge on face {i}"
+            );
+            ensure!(
+                edges[a][b].replace((i, other)).is_none(),
+                "Duplicate directed edge on face {i}"
+            );
+            last[a] = i;
+        }
+    }
+    ensure!(!last.contains(&usize::MAX), "Unused cuboid vertex");
+    for (a, row) in edges.iter().enumerate() {
+        for (b, edge) in row.iter().enumerate() {
+            if let Some((i, other)) = *edge {
+                ensure!(
+                    edges[b][a] == Some((other, i)),
+                    "Missing reciprocal edge on face {i}"
+                );
+            }
+        }
+    }
+    if long(data, bound + 264)? != 0 {
+        let aux = ptr(data, bound + 264)?;
+        ensure!(
+            word(data, aux + 16)? == 8 && word(data, aux + 20)? == 8,
+            "Invalid cuboid incidence count"
+        );
+        let incidence = span(data, ptr(data, aux + 24)?, 16)?;
+        for (i, expected) in last.into_iter().enumerate() {
+            ensure!(
+                short(incidence, 2 * i)? == expected,
+                "Wrong last incident triangle for vertex {i}"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn physics(data: &[u8], bone_count: usize) -> Result<CollisionMaterials> {
     let mut materials = CollisionMaterials::default();
     let ng = short(data, 52)?;
@@ -230,6 +326,13 @@ fn physics(data: &[u8], bone_count: usize) -> Result<CollisionMaterials> {
             let counts = match span(data, bound + 16, 1)?[0] {
                 3 => &mut materials.boxes,
                 8 => &mut materials.discs,
+                4 if is_cuboid(data, bound)? => {
+                    cuboid(data, bound).with_context(|| format!("Invalid cuboid child {j}"))?;
+                    for material in face_materials(data, bound)? {
+                        *materials.triangles.entry(material).or_default() += 1;
+                    }
+                    continue;
+                }
                 _ => continue,
             };
             let id = short(data, bound + 76)? as u16;
@@ -394,7 +497,15 @@ fn shatter_maps(r: &Resource, draw: usize, bones: usize) -> Result<BTreeSet<usiz
         previous = offset + size;
         let ordinal = short(header, 70)?;
         let row = ptr(data, 40)? + 80 * child;
-        ptr(data, row + 48).context("Missing CWGV collision bound")?;
+        let bound = ptr(data, row + 48).context("Missing CWGV collision bound")?;
+        if is_cuboid(data, bound)? {
+            let words = face_materials(data, bound)?;
+            ensure!(
+                matches!(words[0], 0x8400364f | 0x84005dcc)
+                    && words.iter().all(|&id| id == words[0]),
+                "CWGV child {child} lacks a consistent glass material"
+            );
+        }
         let group = short(data, row + 72)?;
         let bone = short(data, ptr(data, 32)? + 112 * group + 16)?;
         if let std::collections::btree_map::Entry::Vacant(slot) = geometry.entry(ordinal) {
@@ -1343,7 +1454,10 @@ fn inspect(
         if missing > 0 {
             report.diagnostics.push(format!("Review {file}. {missing} glass primitives have no shatter map and no high material flag."));
         }
-        if !materials.boxes.is_empty() || !materials.discs.is_empty() {
+        if !materials.boxes.is_empty()
+            || !materials.discs.is_empty()
+            || !materials.triangles.is_empty()
+        {
             if materials.boxes.len() == 1
                 && let Some(n) = materials.boxes.get(&0)
             {
