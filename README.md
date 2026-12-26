@@ -33,7 +33,17 @@ See the [changelog](CHANGELOG.md).
   Some meshes and texture layouts are unsupported. A successful preview does not
   guarantee a working in-game vehicle.
 
+## Raptor Police
+
+The [Raptor export guide](https://github.com/Nazzgy/Blender-Tools-VI/blob/main/docs/vehicle-addon.md) covers the three ZFTs produced by Blender Tools VI
+and the remaining VISE registration work. The loose pickup checker below expects
+a different package layout.
+
 ## Roadmap
+
+The planned [Handling Editor](docs/shared-workflow.md#explorer-modules) will let
+you edit vehicle handling and review which vehicles share a record. The current
+viewer cannot save handling changes.
 
 The Asset Validator, manual import of loose assets and the optional Import Wizard
 remain planned. Dropping an archive or folder into the current viewer opens it for browsing.

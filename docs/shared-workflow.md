@@ -12,6 +12,8 @@
 | Blender Tools VI 0.14.0 | Editable rigs, steering and wheel travel preview, and experimental export to three ZFT files with embedded textures, with or without a template | In-game behaviour and support for more asset types |
 | RPF9 Explorer 0.3.0 | Standalone Rust viewer with read-only RPF9 browsing, model previews and texture inspection. The source build includes a command to inspect loose pickup files. | Dropping assets **into** an archive, previewing the exported set with its embedded textures, adding or replacing entries and saving changes |
 
+The [Raptor Police guide](https://github.com/Nazzgy/Blender-Tools-VI/blob/main/docs/vehicle-addon.md) follows `fordraptor` from Blender Tools VI to the current export boundary. Direct registration with stock VISE is under investigation. Vehicle Forge is a separate compiler and is not required for native ZFT export.
+
 The rest of this document describes the intended workflow. Each repository's README lists its current release capabilities.
 
 ## Shared roadmap
@@ -118,6 +120,7 @@ Vehicles are the first case because they exercise geometry, materials, multiple 
 
 **Explorer** stays the main window. Its toolbar opens specialized editors that share the selected game installation, resource index and pending changes. Each module has its own viewport and controls.
 
+- **Handling Editor** is planned for phase 3. Open a vehicle's handling record, inspect which vehicles share it and edit driving properties such as braking and suspension. Review affected vehicles before saving. For a new car, support a separate record so tuning it can leave the donor unchanged.
 - **World Editor** streams the world around the camera. Select a building to see its transform, source archive, model and other instances. **Show in Explorer** opens the corresponding resource. Replacing one instance changes only that placement. Replacing a shared model can affect every use, so show the affected instances first. Check distant LODs, collision and interior links separately.
 - **Animation Editor** lets the user choose a game character or skeleton, search game clips and preview an imported clip. Check bone compatibility and report unmatched tracks. Include timeline scrubbing, speed, looping, a skeleton overlay and an in-place or root-motion view.
 - **Model and texture viewers** provide the same inspection tools for original files and pending replacements. Preserve the selection and camera when switching between a model and its textures.
